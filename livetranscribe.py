@@ -4,17 +4,17 @@
 # ///
 """Launcher:  uv run livetranscribe.py [--port 8765] [--demo some.wav] ...
 
-Picks the right PyTorch build for this machine (NVIDIA CUDA, AMD ROCm or CPU) and then hands over to
-``server.py`` through ``uv run --script``. uv keeps the virtual environment in its own cache
-(``~/.cache/uv``) and the models land in the Hugging Face cache (``~/.cache/huggingface``), so nothing
-heavy is ever written into this folder.
+Selects the PyTorch build for this machine (NVIDIA CUDA, AMD ROCm, or CPU) and launches
+``server.py`` via ``uv run --script``. The virtual environment lives in uv's cache
+(``~/.cache/uv``) and models in the Hugging Face cache (``~/.cache/huggingface``), keeping
+the project directory clean.
 
 Environment overrides (all optional):
-  LT_BACKEND=cuda|rocm|cpu     force a backend instead of detecting one
-  LT_TORCH_INDEX=<url>         use this PyTorch wheel index (e.g. https://download.pytorch.org/whl/cu126)
-  LT_ROCM_INDEX=rocm7.2        which ROCm wheel set to use on AMD (default rocm7.2)
-  LT_DEVICE=cpu                run on the CPU even if a GPU is present
-  HSA_OVERRIDE_GFX_VERSION     respected as-is; set automatically for AMD iGPUs PyTorch does not list (e.g. 780M)
+  LT_BACKEND=cuda|rocm|cpu     force a backend instead of auto-detecting
+  LT_TORCH_INDEX=<url>         use a custom PyTorch wheel index (e.g. https://download.pytorch.org/whl/cu126)
+  LT_ROCM_INDEX=rocm7.2        ROCm wheel index to use on AMD (default: rocm7.2)
+  LT_DEVICE=cpu                run on CPU even if a GPU is present
+  HSA_OVERRIDE_GFX_VERSION     preserved if set; auto-configured for unlisted AMD iGPUs (e.g. Radeon 780M)
 """
 from __future__ import annotations  # "str | None" below on Python 3.9
 
@@ -56,8 +56,8 @@ def amd_gfx_targets() -> list[int]:
 
 
 def hsa_override(targets: list[int]) -> str | None:
-    """PyTorch's ROCm wheels ship kernels for a fixed list of GPUs. Close relatives run fine when they
-    pretend to be a listed one: gfx1103 (780M/760M/740M) -> gfx1100, RDNA2 iGPUs (680M ...) -> gfx1030."""
+    """Map unlisted AMD iGPUs to compatible ROCm targets supported by PyTorch wheels:
+    gfx1103 (Radeon 780M/760M/740M) -> 11.0.0, RDNA2 iGPUs (e.g. 680M) -> 10.3.0."""
     for v in targets:
         if 110002 < v < 110100:
             return "11.0.0"
@@ -67,9 +67,9 @@ def hsa_override(targets: list[int]) -> str | None:
 
 
 def entry_for(key: str) -> str:
-    """uv names a script's cached virtual environment after the script's path and does not notice a changed
-    PyTorch index, so each backend runs server.py through its own symlink (in ~/.cache, not in this folder):
-    switching between CUDA, ROCm and CPU on one machine then gives separate, correct environments."""
+    """Run server.py through a per-backend symlink in ~/.cache/livetranscribe so uv keeps
+    separate cached environments for CUDA, ROCm, and CPU (uv keys script environments by path,
+    not by index URL)."""
     real = os.path.join(HERE, "server.py")
     cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
     folder = os.path.join(cache, "livetranscribe", key)
@@ -113,7 +113,7 @@ def main() -> None:
                 env["HSA_OVERRIDE_GFX_VERSION"] = override
                 note += f" HSA_OVERRIDE_GFX_VERSION={override}"
     print(f"[livetranscribe] {note}" + (f" torch-index={index}" if index else ""), flush=True)
-    print("[livetranscribe] first start downloads PyTorch and the models (a few GB, cached afterwards)", flush=True)
+    print("[livetranscribe] first launch downloads PyTorch and model weights (several GB, cached afterward)", flush=True)
 
     key = re.sub(r"[^A-Za-z0-9._-]+", "_", index.split("/whl/")[-1] if index else backend)[:60]
     cmd += [entry_for(f"{backend}-{key}" if index else backend), *sys.argv[1:]]

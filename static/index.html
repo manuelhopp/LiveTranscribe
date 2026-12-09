@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LiveTranscribe</title>
 <style>
-  /* Direction: a recorder and the transcript it prints. Square edges, neutral greys with no tint, black ink for
-     controls. Colour means something: red is recording, the pen colours are people, yellow is the highlighter
-     you select with. UI in Atkinson Hyperlegible Next, times in its mono sibling, the transcript in a serif. */
+  /* Visual system: sharp corners, neutral grays, and monochrome controls.
+     Red is reserved for recording, --s0..--s7 distinguish speakers, and yellow highlights selection.
+     Fonts: Atkinson Hyperlegible Next (UI), Atkinson Hyperlegible Mono (timestamps), Source Serif 4 (transcript). */
   @font-face { font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 200 800; font-display: swap;
     src: url("/static/fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2");
     unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
@@ -39,7 +39,7 @@
     --ok: oklch(0.5 0.12 150);
     --warn: oklch(0.45 0.09 70); --warn-bg: oklch(0.955 0.045 95);
     --mark: oklch(0.92 0.14 103);      /* highlighter */
-    /* pen inks, one per speaker in order of appearance */
+    /* speaker colors, assigned in order of appearance */
     --s0: oklch(0.42 0.13 262); --s1: oklch(0.47 0.16 28);  --s2: oklch(0.45 0.11 150); --s3: oklch(0.45 0.15 305);
     --s4: oklch(0.5 0.11 62);   --s5: oklch(0.47 0.09 210); --s6: oklch(0.5 0.17 352);  --s7: oklch(0.5 0.1 118);
     --shadow: 0 2px 4px oklch(0 0 0 / .14), 0 8px 22px oklch(0 0 0 / .14);
@@ -124,7 +124,7 @@
   .src-note:empty { display: none; }
   .src-note { margin: 8px 0 0; font-size: 13px; color: var(--warn); }
 
-  /* switch: a square slider, ink when on */
+  /* toggle switch */
   input[type="checkbox"].sw { appearance: none; width: 34px; height: 18px; margin: 0; border: 1.5px solid var(--faint); background: transparent; position: relative; cursor: pointer; flex: none; transition: background-color .12s, border-color .12s; }
   input[type="checkbox"].sw::before { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; background: var(--faint); transition: transform .12s, background-color .12s; }
   input[type="checkbox"].sw:checked { background: var(--ink); border-color: var(--ink); }
@@ -303,19 +303,19 @@
           <option value="el">Ελληνικά</option><option value="ar">العربية</option><option value="zh">中文</option>
           <option value="ja">日本語</option><option value="ko">한국어</option><option value="vi">Tiếng Việt</option>
         </select></label>
-      <fieldset><legend>Wording</legend>
+      <fieldset><legend>Transcript style</legend>
         <div class="seg2">
-          <label title="Keeps fillers such as “uh” and “um”"><input type="radio" name="mode" value="verbatim" checked>As spoken</label>
-          <label title="Leaves out fillers"><input type="radio" name="mode" value="clean">Cleaned up</label>
+          <label title="Keep filler words such as “uh” and “um”"><input type="radio" name="mode" value="verbatim" checked>As spoken</label>
+          <label title="Remove filler words"><input type="radio" name="mode" value="clean">Cleaned up</label>
         </div></fieldset>
       <label class="check" id="echoRow"><input type="checkbox" id="echo" checked>
-        <span><b>Ignore speaker echo</b><small>If the microphone picks up your speakers, keep only the computer-audio line.</small></span></label>
+        <span><b>Ignore speaker echo</b><small>Drop duplicate lines when your microphone picks up speaker output.</small></span></label>
     </section>
 
     <section aria-labelledby="h-spk">
       <h2 id="h-spk">Speakers</h2>
       <ul id="speakers"></ul>
-      <p class="hint" id="spkHint">Speakers appear here as they talk.</p>
+      <p class="hint" id="spkHint">Speakers appear here as they speak.</p>
     </section>
 
     <div class="side-foot"><p id="device"></p><p id="stats"></p></div>
@@ -376,7 +376,7 @@ const spkColor = i => `var(--s${i % 8})`;
 function speakerInfo(key, source, fallback, isCurrent) {
   let sp = S.speakers.get(key);
   if (!sp) {
-    const sess = key.split("|")[0], n = S.perSession[sess] = (S.perSession[sess] || 0) + 1;   // colours follow order of appearance
+    const sess = key.split("|")[0], n = S.perSession[sess] = (S.perSession[sess] || 0) + 1;   // colors follow order of appearance
     sp = { key, source, fallback, color: spkColor(n - 1) }; S.speakers.set(key, sp);
     if (isCurrent) addSpeakerRow(sp);
   }
@@ -390,7 +390,7 @@ let ws, retry = 0;
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   ws.onopen = () => { S.conn = true; retry = 0; hideBanner("conn"); render(); };
-  ws.onclose = () => { S.conn = false; S.stopping = false; showBanner("Lost the connection to LiveTranscribe. Reconnecting …", "conn"); render(); setTimeout(connect, Math.min(1000 + retry++ * 500, 5000)); };
+  ws.onclose = () => { S.conn = false; S.stopping = false; showBanner("Disconnected from LiveTranscribe. Reconnecting…", "conn"); render(); setTimeout(connect, Math.min(1000 + retry++ * 500, 5000)); };
   ws.onmessage = e => handle(JSON.parse(e.data));
 }
 const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
@@ -467,13 +467,13 @@ function setLevel(kind, v) {
 function setStats(m) {
   const el = $("stats");
   el.className = m.asr_queue > 2 ? "bad" : "";
-  el.textContent = m.asr_queue > 2 ? `Falling behind: ${m.asr_queue} pieces waiting, so text is delayed.` : (m.asr_ms ? `Speech recognition: ${m.asr_ms} ms per update` : "");
+  el.textContent = m.asr_queue > 2 ? `Falling behind: ${m.asr_queue} segments queued (transcript delayed).` : (m.asr_ms ? `Transcription: ${m.asr_ms} ms` : "");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // render of controls / status / empty state
 // ---------------------------------------------------------------------------------------------------------------
-const STEPS = ["Speech recognition model", "Speaker model", "Warm-up on this device"];
+const STEPS = ["Speech recognition model", "Speaker diarization model", "Device warm-up"];
 const narrow = matchMedia("(max-width: 820px)");
 function setSetup(open) { $("side").classList.toggle("collapsed", !open); $("setupToggle").setAttribute("aria-expanded", String(open)); }
 let wasListening = false;
@@ -483,7 +483,7 @@ function render() {
   const listening = S.state === "listening" && !S.stopping, busy = S.state === "listening" || S.stopping;
   const st = $("status"), kind = !S.conn ? "offline" : S.stopping ? "stopping" : S.state;
   st.className = "status " + kind;
-  $("statusText").textContent = { offline: "Server not reachable", stopping: "Finishing the last words", loading: "Loading models", ready: "Ready", listening: "Listening", error: "Error" }[kind] || kind;
+  $("statusText").textContent = { offline: "Disconnected", stopping: "Finishing up", loading: "Loading models", ready: "Ready", listening: "Listening", error: "Error" }[kind] || kind;
   $("clock").hidden = !listening;
 
   const on = { system: $("on-system").checked, mic: $("on-mic").checked };
@@ -500,12 +500,12 @@ function render() {
   const go = $("go");
   go.classList.toggle("stop", busy); go.classList.toggle("primary", !busy);
   let label = "Start listening", disabled = true, hint = "";
-  if (!S.conn) hint = "Waiting for the server.";
-  else if (S.stopping) label = "Stopping …";
-  else if (listening) { label = "Stop"; disabled = false; hint = "Everything stays on this computer."; }
-  else if (S.state === "loading") hint = "Loading models first.";
-  else if (S.state === "error") hint = "The models could not be loaded.";
-  else { disabled = !(on.system || on.mic) || !S.sources; hint = !(on.system || on.mic) ? "Turn on at least one source." : ""; }
+  if (!S.conn) hint = "Waiting for server connection.";
+  else if (S.stopping) label = "Stopping…";
+  else if (listening) { label = "Stop"; disabled = false; hint = "All audio is processed locally."; }
+  else if (S.state === "loading") hint = "Waiting for models to load.";
+  else if (S.state === "error") hint = "Failed to load models.";
+  else { disabled = !(on.system || on.mic) || !S.sources; hint = !(on.system || on.mic) ? "Enable at least one audio source." : ""; }
   $("goText").textContent = label; go.disabled = disabled;
   $("goHint").textContent = hint;
   renderEmpty();
@@ -517,20 +517,20 @@ function renderEmpty() {
   if (has) return;
   let html;
   if (!S.conn) {
-    html = `<h2>Can’t reach the server</h2><p>Start it with <code>uv run livetranscribe.py</code>. This page reconnects by itself.</p>`;
+    html = `<h2>Server unavailable</h2><p>Start the server with <code>uv run livetranscribe.py</code>. This page will reconnect automatically.</p>`;
   } else if (S.state === "loading") {
     const steps = STEPS.map((t, i) => `<li class="${i < S.step ? "done" : i === S.step ? "active" : ""}"><span class="mark"></span>${t}</li>`).join("");
-    html = `<h2>Getting ready</h2><p>The first start downloads about 1 GB of model files. Download progress shows in the terminal that runs the server.</p><ul class="steps">${steps}</ul>`;
+    html = `<h2>Loading models</h2><p>The first launch downloads about 1 GB of model weights. Check the terminal for download progress.</p><ul class="steps">${steps}</ul>`;
   } else if (S.state === "error") {
-    html = `<h2>The models did not load</h2><p>${esc(S.msg)}</p><p>Check the terminal for the full error. Setting <code>LT_DEVICE=cpu</code> forces CPU mode.</p>`;
+    html = `<h2>Failed to load models</h2><p>${esc(S.msg)}</p><p>Check the terminal for the full traceback. Set <code>LT_DEVICE=cpu</code> to force CPU mode.</p>`;
   } else if (S.state === "listening" || S.stopping) {
-    html = `<h2>Listening</h2><p>Text appears here as soon as someone speaks.</p>`;
+    html = `<h2>Listening</h2><p>Transcription will appear here when speech is detected.</p>`;
   } else {
-    html = `<h2>Nothing transcribed yet</h2><p>Choose what to transcribe on the left, then press <b>Start listening</b>.</p>
+    html = `<h2>Ready to transcribe</h2><p>Select your audio sources on the left and click <b>Start listening</b>.</p>
       <ul>
-        <li><svg class="i"><use href="#i-monitor"/></svg><span><b>Computer audio</b> is whatever your speakers play: calls, videos, meetings.</span></li>
-        <li><svg class="i"><use href="#i-mic"/></svg><span><b>Microphone</b> is you and the people in the room. Both are transcribed separately.</span></li>
-        <li><svg class="i"><use href="#i-sliders"/></svg><span>Speakers are told apart automatically. Rename them by clicking a name.</span></li>
+        <li><svg class="i"><use href="#i-monitor"/></svg><span><b>Computer audio</b> captures system playback (calls, videos, meetings).</span></li>
+        <li><svg class="i"><use href="#i-mic"/></svg><span><b>Microphone</b> captures your voice and room audio independently.</span></li>
+        <li><svg class="i"><use href="#i-sliders"/></svg><span><b>Speaker labels</b> are assigned automatically. Click any name to rename it.</span></li>
       </ul>`;
   }
   if (el.dataset.k !== html) { el.innerHTML = html; el.dataset.k = html; }
@@ -542,7 +542,7 @@ setInterval(() => {
   for (const k of ["system", "mic"]) {
     const note = $("note-" + k);
     const idle = S.state === "listening" && $("on-" + k).checked && Date.now() - S.listenSince > 8000 && Date.now() - (S.lastSound[k] || 0) > 8000;
-    note.textContent = idle ? (k === "system" ? "No sound for a while. Play something, or pick another output." : "No sound for a while. Check the microphone.") : "";
+    note.textContent = idle ? (k === "system" ? "No audio detected. Check playback or choose another output device." : "No audio detected. Check your microphone.") : "";
   }
   const now = Date.now();
   for (const li of $("speakers").children) li.classList.toggle("live", S.state === "listening" && now - (S.lastSeen[li.dataset.key] || 0) < 2500);
@@ -667,13 +667,13 @@ function asText() {
 const save = (name, text, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
 const flash = (btn, text) => { const o = btn.textContent; btn.textContent = text; setTimeout(() => btn.textContent = o, 1400); };
-function nothingYet() { if (lines().length) return false; showBanner("There is no finished text to export yet.", "export"); return true; }
-$("copy").onclick = async () => { if (nothingYet()) return; try { await navigator.clipboard.writeText(asText()); flash($("copy"), "Copied"); } catch { showBanner("The browser blocked copying. Use Save .txt instead.", "copy"); } };
+function nothingYet() { if (lines().length) return false; showBanner("No completed transcript lines to export yet.", "export"); return true; }
+$("copy").onclick = async () => { if (nothingYet()) return; try { await navigator.clipboard.writeText(asText()); flash($("copy"), "Copied"); } catch { showBanner("Clipboard access was blocked by the browser. Use Save .txt instead.", "copy"); } };
 $("txt").onclick = () => { if (!nothingYet()) save(`transcript-${stamp()}.txt`, asText(), "text/plain"); };
 $("json").onclick = () => { if (!nothingYet()) save(`transcript-${stamp()}.json`, JSON.stringify(lines().map(l => ({
   time: new Date(l.t * 1000).toISOString(), elapsed_seconds: Math.round((l.t - (l.session ? l.session.start : l.t)) * 10) / 10, source: l.source, speaker: l.speaker, text: l.text })), null, 2), "application/json"); };
 $("clear").onclick = () => {
-  if (S.segs.size && !confirm("Remove the whole transcript from this page?")) return;
+  if (S.segs.size && !confirm("Clear the entire transcript?")) return;
   S.segs.clear(); feed.innerHTML = "";
   // a running session keeps its marker, so its lines still get the right times and names
   S.sessions = S.state === "listening" ? S.sessions.slice(-1) : [];

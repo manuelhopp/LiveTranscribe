@@ -1,12 +1,12 @@
-"""Models and the live pipeline: capture -> streaming diarization / VAD -> ASR -> speaker-labelled turns.
+"""Models and live transcription pipeline: capture -> streaming diarization/VAD -> ASR -> speaker-labeled turns.
 
-Per audio source (computer audio, microphone) there is a ``SourceStream``:
+Each audio source (computer audio, microphone) runs a ``SourceStream``:
 
-  audio blocks --> StreamingDiarizer (Nemotron-3-Diarization, per-10 ms speaker activity)
-               --> segmenter (speech opens a segment, ~0.7 s of silence closes it)
-               --> ASR jobs (Cohere Transcribe 2 Nano: a "partial" every ~1 s while a segment is open,
-                   a "final" when it closes) with word timestamps
-               --> each word gets the speaker that was most active during it
+  audio blocks --> StreamingDiarizer (Nemotron-3-Diarization, 10 ms speaker activity frames)
+               --> segmenter (opens on speech, closes after ~0.7 s of silence)
+               --> ASR worker (Cohere Transcribe 2 Nano: partial updates ~1/s while open,
+                   final pass on close) with word timestamps
+               --> word-to-speaker alignment
 """
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ KEEP_AUDIO = 150.0           # seconds of audio / activity kept for open segment
 # Models
 # =================================================================================================
 class Models:
-    """Loads both models once and owns the lock that serialises GPU work."""
+    """Loads both models once and owns the lock that serializes GPU work."""
 
     def __init__(self, log: Callable[[str], None] = print):
         self.log = log
@@ -75,19 +75,19 @@ class Models:
         pref = os.environ.get("LT_DEVICE", "auto").lower()
         want_gpu = pref in ("auto", "cuda", "rocm", "gpu") and torch.cuda.is_available()
         if pref == "cpu":
-            self.log("LT_DEVICE=cpu: using the CPU")
+            self.log("LT_DEVICE=cpu: forcing CPU")
         elif not want_gpu:
-            self.log("No CUDA/ROCm device visible to PyTorch: using the CPU")
+            self.log("No CUDA/ROCm GPU detected: using CPU")
         if want_gpu:
             dtype = {"float16": torch.float16, "fp16": torch.float16, "float32": torch.float32,
                      "fp32": torch.float32}.get(os.environ.get("LT_DTYPE", "").lower(), torch.bfloat16)
-            try:  # a real conv + matmul, to catch "no kernel image for this GPU" now rather than mid-stream
+            try:  # run a conv + matmul to catch missing GPU kernels at startup rather than mid-stream
                 dev = torch.device("cuda")
                 conv = torch.nn.Conv1d(16, 16, 3).to(dev, dtype)
                 y = conv(torch.randn(1, 16, 200, device=dev, dtype=dtype))
                 (y @ y.transpose(1, 2)).sum().item()
             except Exception as e:  # noqa: BLE001
-                self.log(f"GPU self-test failed ({str(e).splitlines()[0][:160]}); falling back to the CPU")
+                self.log(f"GPU self-test failed ({str(e).splitlines()[0][:160]}); falling back to CPU")
                 if torch.version.hip:
                     self.log("  (ROCm: for an unsupported iGPU/GPU, set HSA_OVERRIDE_GFX_VERSION, e.g. 11.0.0 for a 780M)")
                 want_gpu = False
@@ -110,11 +110,11 @@ class Models:
 
         self._pick_device()
         self.log(f"Device: {self.info['backend']} / {self.info['device_name']} ({self.info['dtype']})")
-        self.log(f"Loading {ASR_ID} ...")
+        self.log(f"Loading {ASR_ID}...")
         self.asr_proc = AutoProcessor.from_pretrained(ASR_ID)
         self.asr = AutoModelForSpeechSeq2Seq.from_pretrained(ASR_ID, dtype=self.asr_dtype).eval()
         self.asr.generation_config.max_length = None  # we pass max_new_tokens; avoids a warning per call
-        self.log(f"Loading {DIAR_ID} ...")
+        self.log(f"Loading {DIAR_ID}...")
         self.diar_proc = AutoProcessor.from_pretrained(DIAR_ID)
         self.diar_proc.set_streaming_mode(os.environ.get("LT_DIAR_MODE", "very_low_latency"))
         self.diar = AutoModelForAudioFrameClassification.from_pretrained(DIAR_ID, dtype=self.diar_dtype).eval()
@@ -124,7 +124,7 @@ class Models:
         except Exception as e:  # noqa: BLE001
             if self.device.type == "cpu":
                 raise
-            self.log(f"GPU warm-up failed ({str(e).splitlines()[0][:200]}); falling back to the CPU")
+            self.log(f"GPU warm-up failed ({str(e).splitlines()[0][:200]}); falling back to CPU")
             self.device, self.asr_dtype, self.diar_dtype = torch.device("cpu"), torch.float32, torch.float32
             self.info = {"backend": "cpu", "device_name": "CPU", "dtype": "float32"}
             self.asr.to("cpu", torch.float32)
@@ -137,7 +137,7 @@ class Models:
 
     def warmup(self) -> None:
         """Run both models once so kernels are compiled/cached before the first real audio."""
-        self.log("Warming up ...")
+        self.log("Warming up...")
         t = time.time()
         rng = np.random.default_rng(0)
         noise = (rng.standard_normal(SR * 3) * 0.02).astype(np.float32)
@@ -173,7 +173,7 @@ class Models:
                     w, s, e = words[-1]
                     words[-1] = (w + " " + " ".join(extra), s, e)
                 return text, words or None
-            except Exception:  # noqa: BLE001 - timing is optional, the text is not
+            except Exception:  # noqa: BLE001 - fall back to unaligned text if timestamp alignment fails
                 return text, None
 
 
@@ -256,11 +256,11 @@ def assign_turns(words, probs: np.ndarray, label: Callable[[int], str]):
         f1 = min(max(int(e * FPS), f0 + 1), len(probs))
         p = probs[f0:f1].mean(0) if f1 > f0 else None
         spk.append(int(p.argmax()) if p is not None and p.max() > 0.15 else None)
-    # words with no clear speaker take the neighbour's
+    # assign unattributed words to the adjacent speaker
     last = next((s for s in spk if s is not None), 0)
     for i, s in enumerate(spk):
         spk[i] = last = s if s is not None else last
-    # one-word islands between two words of the same other speaker are diarization flicker
+    # smooth out single-word speaker flicker
     for i in range(1, len(spk) - 1):
         if spk[i - 1] == spk[i + 1] != spk[i]:
             spk[i] = spk[i - 1]
@@ -559,7 +559,7 @@ class Session:
             return
         self.emit(msg)
 
-    # -- microphone picking up the speakers ------------------------------------------------------
+    # -- speaker echo suppression ----------------------------------------------------------------
     def _is_echo(self, msg: dict) -> bool:
         text = _norm(" ".join(t["text"] for t in msg["turns"]))
         entry = {"id": msg["id"], "source": msg["source"], "start": msg["start"], "end": msg["end"], "text": text}
@@ -571,7 +571,7 @@ class Session:
                 if difflib.SequenceMatcher(None, text, other["text"]).ratio() < 0.7:
                     continue
                 if msg["source"] == "mic":
-                    drop = True          # the microphone heard the speakers: keep the clean computer-audio line
+                    drop = True          # microphone picked up speaker output; drop mic copy in favor of computer audio
                 else:
                     self.recent.remove(other)
                     self.emit({"type": "retract", "id": other["id"]})

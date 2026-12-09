@@ -43,7 +43,7 @@ class Hub:
         self.models = None
         self.session = None
         self.state = "loading"          # loading | ready | listening | stopping | error
-        self.message = "Starting ..."
+        self.message = "Starting..."
         self.log: list[str] = []
         self.lock = threading.Lock()
         self.history: dict[str, dict] = {}   # final segments + session markers, replayed to late/reloaded pages
@@ -111,7 +111,7 @@ class Hub:
                 return
             wanted = {"system": file_source} if file_source else {k: cfg[k] for k in ("system", "mic") if cfg.get(k)}
             if not wanted:
-                self.emit({"type": "error", "message": "Pick at least one audio source"})
+                self.emit({"type": "error", "message": "Select at least one audio source"})
                 return
             import engine
             started = time.time()
@@ -129,7 +129,7 @@ class Hub:
             self.session, self.started_at = sess, started
             self.emit({"type": "session", "id": sid, "start": started})
             self.set_state("listening", "Listening")
-        # when every capture has ended (file finished, parec missing or failing), end the session by itself
+        # auto-stop the session once all capture streams end (file finished, parec missing or failing)
         threading.Thread(target=self._watch_end, args=(sess,), daemon=True, name="watch").start()
 
     def _watch_end(self, sess) -> None:
@@ -144,7 +144,7 @@ class Hub:
             if not sess:
                 return
             self.started_at = None
-            self.set_state("stopping", "Finishing the last words ...")   # refuses "start" until done
+            self.set_state("stopping", "Finishing up...")   # refuses "start" until done
         sess.stop()
         self.set_state("ready", "Ready")
         self.emit({"type": "stopped"})
@@ -155,7 +155,7 @@ async def index(request: web.Request) -> web.StreamResponse:
 
 
 def _origin_ok(request: web.Request) -> bool:
-    """Only pages served by this very server may talk to it (blocks other websites from reaching localhost)."""
+    """Reject cross-origin WebSocket connections to prevent external sites from controlling localhost."""
     origin = request.headers.get("Origin")
     if not origin:
         return True
@@ -208,8 +208,7 @@ async def ws_handler(request: web.Request) -> web.StreamResponse:
 
 
 def free_port(host: str, wanted: int | None) -> int:
-    """The requested port if it is free; with no request, the first free one from 8765 up (other programs, such as
-    mail clients, also like 8765)."""
+    """Return the requested port if available, or the first free port starting at 8765."""
     import socket
 
     def free(port: int) -> bool:
@@ -223,21 +222,21 @@ def free_port(host: str, wanted: int | None) -> int:
 
     if wanted is not None:
         if not free(wanted):
-            sys.exit(f"Port {wanted} is already in use. Pick another with --port, or leave --port out to use the first free one.")
+            sys.exit(f"Port {wanted} is already in use. Specify another with --port, or omit --port to auto-select a free port.")
         return wanted
     for port in range(8765, 8785):
         if free(port):
             return port
-    sys.exit("No free port between 8765 and 8784. Pick one with --port.")
+    sys.exit("No free port found between 8765 and 8784. Specify one with --port.")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="LiveTranscribe: live transcription with speaker labels")
     ap.add_argument("--host", default="127.0.0.1", help="bind address (default: localhost only)")
-    ap.add_argument("--port", type=int, default=None, help="default: the first free port from 8765")
+    ap.add_argument("--port", type=int, default=None, help="port to listen on (default: first free port from 8765)")
     ap.add_argument("--no-open", action="store_true", help="do not open the browser")
-    ap.add_argument("--demo", metavar="AUDIO_FILE", help="transcribe an audio file as 'computer audio' (for testing)")
-    ap.add_argument("--speed", type=float, default=1.0, help="demo playback speed, 0 = as fast as possible")
+    ap.add_argument("--demo", metavar="AUDIO_FILE", help="transcribe an audio file as computer audio (for testing)")
+    ap.add_argument("--speed", type=float, default=1.0, help="playback speed multiplier for --demo (0 = as fast as possible)")
     args = ap.parse_args()
     demo = None
     if args.demo:

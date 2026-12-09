@@ -100,7 +100,7 @@ class PulseSource(_Source):
 
 
 class FileSource(_Source):
-    """Plays an audio file into the pipeline, ``speed``x real time (0 = as fast as possible)."""
+    """Feeds an audio file into the pipeline at ``speed``x real time (0 = as fast as possible)."""
 
     def __init__(self, path: str, on_audio, on_end, speed: float = 1.0):
         super().__init__(on_audio, on_end)

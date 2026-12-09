@@ -1,9 +1,8 @@
-"""Minimal stand-in for ``torchaudio.functional.forced_align`` / ``merge_tokens``.
+"""Minimal drop-in replacement for ``torchaudio.functional.forced_align`` and ``merge_tokens``.
 
-transformers' Cohere ASR processor uses exactly these two functions (and nothing else from
-torchaudio) to time words. torchaudio has no wheel that matches current ROCm builds of torch, so
-instead of depending on it we register a tiny ``torchaudio`` module backed by this file.
-``install()`` is a no-op when the real torchaudio is importable.
+Transformers' Cohere ASR processor only uses these two functions from ``torchaudio`` for word
+timestamps. Because ``torchaudio`` lacks wheels matching current ROCm PyTorch builds, this module
+registers a lightweight shim. ``install()`` is a no-op if real ``torchaudio`` is already importable.
 """
 from __future__ import annotations
 
@@ -44,7 +43,7 @@ def forced_align(log_probs, targets, input_lengths=None, target_lengths=None, bl
     if T < L + int((tg[1:] == tg[:-1]).sum()):
         raise RuntimeError("targets length is too long for CTC")
 
-    # a state may be entered from two states back only if it is a label that differs from the one before
+    # allow skipping a blank state only when transitioning between two different non-blank labels
     can_skip = np.zeros(S, dtype=bool)
     can_skip[2:] = (ext[2:] != blank) & (ext[2:] != ext[:-2])
 
@@ -89,7 +88,7 @@ def merge_tokens(tokens, scores, blank: int = 0) -> list[TokenSpan]:
 
 
 def install() -> bool:
-    """Register the stand-in as ``torchaudio`` unless the real one imports. Returns True if installed."""
+    """Register this shim as ``torchaudio`` unless the real package is importable. Returns True if installed."""
     try:
         import torchaudio  # noqa: F401
         return False
