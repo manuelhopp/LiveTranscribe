@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "static/index.html"
+        ],
+        "createdAt": "2026-12-09T15:33:16.001Z",
+        "reason": "agent decision: the only remaining pulse is the red recording light while audio is being captured, a live state like a recorder's REC lamp"
+      }
+    ]
+  }
+}
