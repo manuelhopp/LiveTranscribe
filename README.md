@@ -99,3 +99,9 @@ Nemotron-3-Diarization also serves as voice activity detection (VAD), so no sepa
 - **Speaker count:** Diarization accuracy degrades with more than 8 speakers on a single source.
 - **Word timestamps by language:** Cohere only officially evaluated word timestamps for English, French, and Dutch. Other supported languages transcribe normally, though mid-segment speaker switches may be less precise.
 - **Linux only:** Audio capture relies on PipeWire or PulseAudio.
+
+## License
+
+LiveTranscribe is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (free for personal, educational, research, and other noncommercial use).
+
+Bundled fonts in `static/fonts/` are licensed under the SIL Open Font License 1.1. Downloaded model weights are subject to their respective licenses on Hugging Face.
