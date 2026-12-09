@@ -74,7 +74,7 @@ The ROCm setup has been tested only up to the install step: the packages resolve
 
 ## How it works
 
-Computer audio and microphone each pass through the same four steps. The example below follows two people through five seconds of audio.
+Computer audio and microphone each pass through the same four steps; then echoes are removed and the page shows the result. The diagram follows a short exchange, read from left to right: one person says "Hi, Anna." and another answers "Hello!".
 
 ![Workflow: who is speaking, cut into lines, transcribe with word times, give each word to a speaker, drop echoes, show the lines](docs/workflow.svg)
 
