@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="812" viewBox="0 0 880 812" role="img" aria-labelledby="t d">
+  <title id="t">How LiveTranscribe works</title>
+  <desc id="d">Computer audio and microphone each pass through four steps: find who is speaking, cut speech into lines, transcribe the words with their times, and give each word to the voice active during it. Then microphone echoes of the computer audio are dropped and the lines are shown in the page.</desc>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif; fill: #161616; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+    .serif { font-family: "Source Serif 4", Georgia, "Noto Serif", "Times New Roman", serif; font-size: 14px; }
+    .title { font-size: 15.5px; font-weight: 700; }
+    .desc { font-size: 13px; fill: #555; }
+    .small { font-size: 12px; fill: #555; }
+    .num { font-size: 13px; fill: #6b6b6b; }
+    .s1 { fill: #2b4f9a; } .s2 { fill: #a3342a; }
+    .grid { stroke: #ececec; stroke-width: 1; }
+    .rule { stroke: #e0e0e0; stroke-width: 1; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#161616"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="879" height="811" fill="#fdfdfd" stroke="#d4d4d4"/>
+
+  <!-- inputs -->
+  <rect x="40" y="20" width="380" height="56" fill="#f2f2f2" stroke="#161616"/>
+  <circle cx="62" cy="48" r="5.5" fill="#c8321f"/>
+  <text x="78" y="44" font-size="15" font-weight="700">Computer audio</text>
+  <text x="78" y="63" class="small">what your speakers play</text>
+  <text x="404" y="52" class="small mono" text-anchor="end">parec</text>
+
+  <rect x="460" y="20" width="380" height="56" fill="#f2f2f2" stroke="#161616"/>
+  <circle cx="482" cy="48" r="5.5" fill="#c8321f"/>
+  <text x="498" y="44" font-size="15" font-weight="700">Microphone</text>
+  <text x="498" y="63" class="small">you and the people in the room</text>
+  <text x="824" y="52" class="small mono" text-anchor="end">parec</text>
+
+  <line x1="230" y1="76" x2="230" y2="108" stroke="#161616" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="650" y1="76" x2="650" y2="108" stroke="#161616" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- steps 1-4, once per source -->
+  <rect x="20" y="110" width="840" height="470" fill="none" stroke="#161616"/>
+  <text x="40" y="135" class="small">Steps 1 to 4 run for each source separately</text>
+
+  <g class="mono" font-size="11" fill="#6b6b6b" text-anchor="middle">
+    <text x="440" y="135" fill="#6b6b6b">0 s</text><text x="516" y="135" fill="#6b6b6b">1 s</text><text x="592" y="135" fill="#6b6b6b">2 s</text>
+    <text x="668" y="135" fill="#6b6b6b">3 s</text><text x="744" y="135" fill="#6b6b6b">4 s</text><text x="820" y="135" fill="#6b6b6b">5 s</text>
+  </g>
+  <g class="grid">
+    <line x1="440" y1="143" x2="440" y2="565"/><line x1="516" y1="143" x2="516" y2="565"/><line x1="592" y1="143" x2="592" y2="565"/>
+    <line x1="668" y1="143" x2="668" y2="565"/><line x1="744" y1="143" x2="744" y2="565"/><line x1="820" y1="143" x2="820" y2="565"/>
+  </g>
+  <g class="rule"><line x1="40" y1="250" x2="840" y2="250"/><line x1="40" y1="355" x2="840" y2="355"/><line x1="40" y1="460" x2="840" y2="460"/></g>
+
+  <!-- 1 who is speaking -->
+  <text x="40" y="175" class="num mono">1</text>
+  <text x="62" y="175" class="title">Who is speaking?</text>
+  <text x="62" y="197" class="desc">Nemotron-3-Diarization checks every 10 ms</text>
+  <text x="62" y="215" class="desc">which of up to 8 voices is active.</text>
+  <text x="430" y="185" class="s1" font-size="12.5" font-weight="700" text-anchor="end">Speaker 1</text>
+  <rect x="463" y="175" width="159" height="13" class="s1"/>
+  <text x="430" y="211" class="s2" font-size="12.5" font-weight="700" text-anchor="end">Speaker 2</text>
+  <rect x="607" y="201" width="107" height="13" class="s2"/>
+
+  <!-- 2 cut into lines -->
+  <text x="40" y="280" class="num mono">2</text>
+  <text x="62" y="280" class="title">Cut into lines</text>
+  <text x="62" y="302" class="desc">Speech opens a line. After 0.7 s of silence</text>
+  <text x="62" y="320" class="desc">the line is closed, after 28 s at the latest.</text>
+  <text x="452" y="266" class="small">one line</text>
+  <rect x="452" y="272" width="277" height="31" fill="none" stroke="#161616" stroke-width="1.5"/>
+  <text x="430" y="292" class="small" text-anchor="end">speech</text>
+  <rect x="463" y="283" width="251" height="9" fill="#9a9a9a"/>
+  <line x1="767" y1="266" x2="767" y2="326" stroke="#161616" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="773" y="292" class="small">closed</text>
+  <g stroke="#6b6b6b" stroke-width="1"><line x1="714" y1="322" x2="767" y2="322"/><line x1="714" y1="316" x2="714" y2="328"/><line x1="767" y1="316" x2="767" y2="328"/></g>
+  <text x="740" y="341" class="mono" font-size="11" fill="#555" text-anchor="middle">0.7 s silence</text>
+
+  <!-- 3 what was said -->
+  <text x="40" y="385" class="num mono">3</text>
+  <text x="62" y="385" class="title">What was said?</text>
+  <text x="62" y="407" class="desc">Cohere Transcribe 2 Nano writes the words</text>
+  <text x="62" y="425" class="desc">and when each was spoken. While the line is</text>
+  <text x="62" y="443" class="desc">open, a grey draft is redone every second.</text>
+  <g class="serif"><text x="463" y="401" class="serif">Okay,</text><text x="505" y="401" class="serif">let's</text><text x="543" y="401" class="serif">get</text>
+    <text x="569" y="401" class="serif">started.</text><text x="630" y="401" class="serif">Sounds</text><text x="684" y="401" class="serif">good.</text></g>
+  <g fill="#9a9a9a"><rect x="463" y="410" width="30" height="3"/><rect x="505" y="410" width="26" height="3"/><rect x="543" y="410" width="19" height="3"/>
+    <rect x="569" y="410" width="46" height="3"/><rect x="630" y="410" width="34" height="3"/><rect x="684" y="410" width="28" height="3"/></g>
+  <text x="430" y="415" class="small" text-anchor="end">word times</text>
+
+  <!-- 4 who said each word -->
+  <text x="40" y="490" class="num mono">4</text>
+  <text x="62" y="490" class="title">Who said each word?</text>
+  <text x="62" y="512" class="desc">Each word goes to the voice that was most</text>
+  <text x="62" y="530" class="desc">active while it was spoken.</text>
+  <rect x="463" y="482" width="159" height="7" class="s1" opacity=".25"/>
+  <rect x="607" y="492" width="107" height="7" class="s2" opacity=".25"/>
+  <text x="463" y="522" class="serif s1">Okay,</text><text x="505" y="522" class="serif s1">let's</text><text x="543" y="522" class="serif s1">get</text>
+  <text x="569" y="522" class="serif s1">started.</text><text x="630" y="522" class="serif s2">Sounds</text><text x="684" y="522" class="serif s2">good.</text>
+  <text x="463" y="546" class="s1" font-size="12" font-weight="700">Speaker 1</text>
+  <text x="630" y="546" class="s2" font-size="12" font-weight="700">Speaker 2</text>
+
+  <line x1="440" y1="580" x2="440" y2="606" stroke="#161616" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- 5 drop echoes -->
+  <text x="40" y="636" class="num mono">5</text>
+  <text x="62" y="636" class="title">Drop echoes</text>
+  <text x="62" y="658" class="desc">If the microphone also picked up your</text>
+  <text x="62" y="676" class="desc">speakers, only the computer-audio line stays.</text>
+  <text x="430" y="636" class="small" text-anchor="end">Computer audio</text>
+  <text x="463" y="636" class="serif">Okay, let's get started.</text>
+  <text x="680" y="636" class="small">kept</text>
+  <text x="430" y="662" class="small" text-anchor="end">Microphone</text>
+  <text x="463" y="662" class="serif" fill="#8a8a8a" text-decoration="line-through">Okay, let's get started.</text>
+  <text x="680" y="662" class="small" fill="#a3342a">dropped</text>
+
+  <line x1="40" y1="702" x2="840" y2="702" class="rule"/>
+
+  <!-- 6 show -->
+  <text x="40" y="732" class="num mono">6</text>
+  <text x="62" y="732" class="title">Show the lines</text>
+  <text x="62" y="754" class="desc">The page receives each line over a</text>
+  <text x="62" y="772" class="desc">WebSocket and shows it with name and time.</text>
+  <rect x="440" y="718" width="380" height="68" fill="#ffffff" stroke="#d4d4d4"/>
+  <text x="452" y="744" class="mono" font-size="11.5" fill="#6b6b6b">0:00</text>
+  <text x="494" y="744" class="s1" font-size="12.5" font-weight="700">Speaker 1</text>
+  <text x="574" y="744" class="serif">Okay, let's get started.</text>
+  <text x="452" y="770" class="mono" font-size="11.5" fill="#6b6b6b">0:02</text>
+  <text x="494" y="770" class="s2" font-size="12.5" font-weight="700">Speaker 2</text>
+  <text x="574" y="770" class="serif">Sounds good.</text>
+</svg>

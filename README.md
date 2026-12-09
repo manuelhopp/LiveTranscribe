@@ -74,14 +74,9 @@ The ROCm setup has been tested only up to the install step: the packages resolve
 
 ## How it works
 
-Each source runs through the same chain:
+Computer audio and microphone each pass through the same four steps. The example below follows two people through five seconds of audio.
 
-```
-parec  ->  Nemotron-3-Diarization, streaming: which of 8 speakers is active, every 10 ms
-       ->  segmenter: speech opens a segment, 0.7 s of silence closes it, 28 s at most
-       ->  Cohere Transcribe 2 Nano with word timestamps: a draft every second, a final text at the close
-       ->  each word gets the speaker who was most active during it  ->  WebSocket  ->  page
-```
+![Workflow: who is speaking, cut into lines, transcribe with word times, give each word to a speaker, drop echoes, show the lines](docs/workflow.svg)
 
 The speaker model also detects when anyone speaks, so the app needs no separate voice-activity model. Because each source has its own speaker model, "Speaker 1" on computer audio and "Mic speaker 2" on the microphone are counted independently.
 
