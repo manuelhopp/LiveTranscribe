@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiveTranscribe</title>
+<style>
+  /* Direction: a recorder and the transcript it prints. Square edges, neutral greys with no tint, black ink for
+     controls. Colour means something: red is recording, the pen colours are people, yellow is the highlighter
+     you select with. UI in Atkinson Hyperlegible Next, times in its mono sibling, the transcript in a serif. */
+  @font-face { font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 200 800; font-display: swap;
+    src: url("/static/fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 200 800; font-display: swap;
+    src: url("/static/fonts/atkinson-hyperlegible-next-latin-ext.woff2") format("woff2");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "Atkinson Hyperlegible Mono"; font-style: normal; font-weight: 200 800; font-display: swap;
+    src: url("/static/fonts/atkinson-hyperlegible-mono-latin.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "Atkinson Hyperlegible Mono"; font-style: normal; font-weight: 200 800; font-display: swap;
+    src: url("/static/fonts/atkinson-hyperlegible-mono-latin-ext.woff2") format("woff2");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "Source Serif 4"; font-style: normal; font-weight: 200 900; font-display: swap;
+    src: url("/static/fonts/source-serif-4-latin.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "Source Serif 4"; font-style: normal; font-weight: 200 900; font-display: swap;
+    src: url("/static/fonts/source-serif-4-latin-ext.woff2") format("woff2");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+  :root {
+    --paper: oklch(0.995 0 0);         /* transcript */
+    --panel: oklch(0.952 0 0);         /* setup column */
+    --line: oklch(0.86 0 0);
+    --text: oklch(0.17 0 0);
+    --muted: oklch(0.42 0 0);
+    --faint: oklch(0.5 0 0);
+    --ink: var(--text); --on-ink: var(--paper);
+    --rec: oklch(0.55 0.21 28); --on-rec: oklch(0.99 0 0);
+    --ok: oklch(0.5 0.12 150);
+    --warn: oklch(0.45 0.09 70); --warn-bg: oklch(0.955 0.045 95);
+    --mark: oklch(0.92 0.14 103);      /* highlighter */
+    /* pen inks, one per speaker in order of appearance */
+    --s0: oklch(0.42 0.13 262); --s1: oklch(0.47 0.16 28);  --s2: oklch(0.45 0.11 150); --s3: oklch(0.45 0.15 305);
+    --s4: oklch(0.5 0.11 62);   --s5: oklch(0.47 0.09 210); --s6: oklch(0.5 0.17 352);  --s7: oklch(0.5 0.1 118);
+    --shadow: 0 2px 4px oklch(0 0 0 / .14), 0 8px 22px oklch(0 0 0 / .14);
+    --font: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, -apple-system, "Noto Sans", Arial, sans-serif;
+    --serif: "Source Serif 4", "Iowan Old Style", Charter, Georgia, "Noto Serif", serif;
+    --mono: "Atkinson Hyperlegible Mono", ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", Menlo, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: oklch(0.165 0 0); --panel: oklch(0.205 0 0); --line: oklch(0.33 0 0);
+      --text: oklch(0.94 0 0); --muted: oklch(0.75 0 0); --faint: oklch(0.65 0 0);
+      --rec: oklch(0.67 0.19 28); --on-rec: oklch(0.14 0 0);
+      --ok: oklch(0.76 0.14 150);
+      --warn: oklch(0.84 0.11 88); --warn-bg: oklch(0.27 0.04 88);
+      --mark: oklch(0.47 0.1 103);
+      --s0: oklch(0.8 0.1 262);  --s1: oklch(0.78 0.12 30);  --s2: oklch(0.8 0.11 150); --s3: oklch(0.8 0.11 305);
+      --s4: oklch(0.83 0.1 70);  --s5: oklch(0.8 0.08 210);  --s6: oklch(0.8 0.12 352); --s7: oklch(0.84 0.1 118);
+      --shadow: 0 2px 4px oklch(0 0 0 / .5), 0 8px 22px oklch(0 0 0 / .5);
+      color-scheme: dark;
+    }
+  }
+
+  * { box-sizing: border-box; border-radius: 0; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--paper); color: var(--text); font: 15px/1.45 var(--font); display: flex; flex-direction: column;
+         font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  ::selection { background: var(--mark); color: var(--text); }
+  input { caret-color: var(--text); }
+  * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  svg.i { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; flex: none; }
+
+  /* ---- shell ---- */
+  .top { display: none; flex: none; align-items: center; gap: 12px; height: 52px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--text); }
+  .wordmark { margin: 0; font-size: 17px; font-weight: 750; letter-spacing: -.01em; display: flex; align-items: center; gap: 9px; }
+  .wordmark::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--rec); }
+  .app { flex: 1; min-height: 0; display: grid; grid-template-columns: 320px minmax(0, 1fr); }
+  .side { overflow-y: auto; padding: 20px 22px 16px; background: var(--panel); border-right: 1px solid var(--text); display: flex; flex-direction: column; }
+  .side .wordmark { margin-bottom: 18px; }
+  .side section { padding: 16px 0 20px; border-top: 1px solid var(--line); }
+  .side h2 { margin: 0 0 12px; font-size: 13px; font-weight: 700; color: var(--muted); }
+
+  /* ---- buttons ---- */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 7px 12px; border: 1px solid var(--line);
+         background: transparent; cursor: pointer; font-weight: 600; line-height: 1.2; white-space: nowrap; transition: background-color .12s, border-color .12s; }
+  .btn:hover:not(:disabled) { background: color-mix(in oklch, var(--text) 7%, transparent); border-color: var(--faint); }
+  .btn:active:not(:disabled) { background: color-mix(in oklch, var(--text) 13%, transparent); }
+  .btn:disabled { color: var(--faint); cursor: default; }
+  .btn.ghost { border-color: transparent; color: var(--muted); }
+  .btn.ghost:hover:not(:disabled) { color: var(--text); border-color: transparent; }
+  .btn.primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+  .btn.primary:hover:not(:disabled) { background: color-mix(in oklch, var(--ink) 84%, var(--paper)); border-color: var(--ink); }
+  .btn.primary:active:not(:disabled) { background: color-mix(in oklch, var(--ink) 72%, var(--paper)); }
+  .btn.primary:disabled { background: color-mix(in oklch, var(--text) 9%, transparent); border-color: transparent; color: var(--faint); }
+  .btn.stop { background: var(--rec); border-color: var(--rec); color: var(--on-rec); }
+  .btn.stop:hover:not(:disabled) { background: color-mix(in oklch, var(--rec) 86%, black); border-color: var(--rec); }
+  .btn.sm { padding: 6px 10px; font-size: 14px; }
+  #go { width: 100%; padding: 13px 14px; font-size: 16px; }
+  .glyph { width: 11px; height: 11px; border-radius: 50%; background: var(--rec); flex: none; }   /* record */
+  .stop .glyph { border-radius: 0; background: var(--on-rec); width: 10px; height: 10px; }           /* stop */
+  .btn:disabled .glyph { background: var(--faint); }
+  .go-hint { margin: 8px 0 14px; min-height: 1.3em; font-size: 13.5px; color: var(--muted); }
+
+  /* ---- sources ---- */
+  .src + .src { margin-top: 20px; }
+  .src-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 650; }
+  .src-head label { margin-left: auto; display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 13.5px; color: var(--muted); cursor: pointer; }
+  .src.off .src-head > span { color: var(--muted); }
+  .src.off select, .src.off .meter { opacity: .4; }
+  select { width: 100%; padding: 7px 28px 7px 10px; border: 1px solid var(--line); background-color: var(--paper); cursor: pointer; text-overflow: ellipsis;
+           appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23808080' stroke-width='1.6'/%3E%3C/svg%3E");
+           background-repeat: no-repeat; background-position: right 9px center; transition: border-color .12s; }
+  select:hover:not(:disabled) { border-color: var(--faint); }
+  select:disabled { color: var(--faint); cursor: default; }
+  /* level meter: a row of LED segments */
+  .meter { height: 6px; margin-top: 10px; background: color-mix(in oklch, var(--text) 11%, transparent);
+           -webkit-mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 5px); mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 5px); }
+  .meter i { display: block; height: 100%; width: 0; background: var(--text); transition: width .1s linear; }
+  .src-note:empty { display: none; }
+  .src-note { margin: 8px 0 0; font-size: 13px; color: var(--warn); }
+
+  /* switch: a square slider, ink when on */
+  input[type="checkbox"].sw { appearance: none; width: 34px; height: 18px; margin: 0; border: 1.5px solid var(--faint); background: transparent; position: relative; cursor: pointer; flex: none; transition: background-color .12s, border-color .12s; }
+  input[type="checkbox"].sw::before { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; background: var(--faint); transition: transform .12s, background-color .12s; }
+  input[type="checkbox"].sw:checked { background: var(--ink); border-color: var(--ink); }
+  input[type="checkbox"].sw:checked::before { transform: translateX(16px); background: var(--on-ink); }
+  input[type="checkbox"].sw:disabled { opacity: .5; cursor: default; }
+
+  /* ---- speakers ---- */
+  #speakers { list-style: none; margin: 0 -8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  #speakers li { display: flex; align-items: center; gap: 8px; padding-left: 8px; }
+  .swatch { width: 10px; height: 10px; background: var(--spk); flex: none; }
+  #speakers input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid transparent; background: transparent; font-weight: 650; color: var(--spk); transition: border-color .12s, background-color .12s; }
+  #speakers input:hover { border-color: var(--line); }
+  #speakers input:focus { border-color: var(--text); background: var(--paper); outline: none; }
+  #speakers .src-ic { color: var(--faint); }
+  .talking { width: 7px; height: 7px; margin-right: 8px; background: var(--ok); opacity: 0; flex: none; transition: opacity .25s; }
+  li.live .talking { opacity: 1; }
+  .hint { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+  /* ---- options ---- */
+  .field { display: block; margin-bottom: 14px; }
+  .field > span, legend { display: block; margin-bottom: 5px; font-size: 13.5px; color: var(--muted); padding: 0; }
+  fieldset { border: 0; margin: 0 0 14px; padding: 0; min-width: 0; }
+  .seg2 { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); background: var(--paper); }
+  .seg2 label { display: block; position: relative; text-align: center; padding: 6px 8px; cursor: pointer; font-size: 14px; transition: background-color .12s; }
+  .seg2 label + label { border-left: 1px solid var(--line); }
+  .seg2 label:hover:not(:has(input:checked, input:disabled)) { background: color-mix(in oklch, var(--text) 6%, transparent); }
+  .seg2 input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .seg2 label:has(input:checked) { background: var(--ink); color: var(--on-ink); font-weight: 650; }
+  .seg2 label:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+  .seg2 label:has(input:disabled) { cursor: default; opacity: .6; }
+  .check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  .check input { appearance: none; position: relative; width: 17px; height: 17px; margin: 2px 0 0; flex: none; border: 1.5px solid var(--faint); background: var(--paper); cursor: pointer; }
+  .check input:checked { background: var(--ink); border-color: var(--ink); }
+  .check input:checked::after { content: ""; position: absolute; left: 4.5px; top: 1px; width: 4px; height: 8px; border: solid var(--on-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .check input:disabled { opacity: .5; cursor: default; }
+  .check b { display: block; font-weight: 600; }
+  .check small { display: block; color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .side-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
+  .side-foot b { font-weight: 650; color: var(--text); }
+  .side-foot .bad { color: var(--warn); }
+  .side-foot p { margin: 0; }
+  .side-foot p:empty { display: none; }
+
+  /* ---- transcript pane ---- */
+  .pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--paper); }
+  .bar { flex: none; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 10px 24px; border-bottom: 1px solid var(--line); min-height: 56px; }
+  .status { display: inline-flex; align-items: center; gap: 10px; font-weight: 650; font-size: 16px; margin-right: auto; }
+  .status .dot { width: 9px; height: 9px; background: var(--faint); }
+  .status.ready .dot { background: var(--ok); }
+  .status.listening .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--rec); animation: pulse 1.4s ease-in-out infinite; }
+  .status.loading .dot, .status.stopping .dot { background: var(--warn); animation: pulse 1.4s ease-in-out infinite; }
+  .status.error .dot, .status.offline .dot { background: var(--rec); }
+  .status time { font: 500 15px var(--mono); color: var(--muted); }
+  @keyframes pulse { 50% { opacity: .3; } }
+
+  #banner { flex: none; display: flex; gap: 12px; align-items: flex-start; margin: 12px 24px 0; padding: 10px 12px; border: 1px solid color-mix(in oklch, var(--warn) 45%, transparent); background: var(--warn-bg); color: var(--warn); font-size: 14.5px; }
+  #banner span { flex: 1; }
+  #banner button { border: 0; background: none; cursor: pointer; padding: 0 4px; font-size: 20px; line-height: 1; color: inherit; }
+
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 56px; }
+  .doc { max-width: 56rem; margin: 0 auto; }
+
+  .row { display: grid; grid-template-columns: 3.75rem 8.5rem minmax(0, 1fr); column-gap: 16px; align-items: baseline; padding: 4px 0 0; }
+  .row.first { padding-top: 20px; }
+  .sep + .seg > .row.first:first-child { padding-top: 14px; }
+  .row .t { font: 400 13px var(--mono); color: var(--faint); text-align: right; }
+  .row .who { display: flex; align-self: start; align-items: baseline; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font-weight: 700; font-size: 15px; line-height: 1.6; color: var(--spk); cursor: default; }
+  .row .who.edit { cursor: pointer; }
+  .row .who.edit:hover span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+  .row .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .who svg { align-self: center; margin-top: -2px; }
+  .row .tx { font: 400 18px/1.6 var(--serif); overflow-wrap: anywhere; max-width: 68ch; text-wrap: pretty; transition: color .3s; }
+  .row.nameless .who, .row.timeless .t { visibility: hidden; }
+  .partial .tx { color: var(--muted); }
+  .partial .tx::after { content: ""; display: inline-block; width: 8px; height: .9em; margin-left: 4px; vertical-align: -1px; background: var(--muted); animation: pulse 1s steps(2, start) infinite; }
+
+  .sep { margin: 40px 0 0; padding-top: 8px; border-top: 2px solid var(--text); font: 500 13px var(--mono); color: var(--muted); }
+  .sep:first-child { margin-top: 16px; }
+
+  /* empty / loading / help */
+  .empty { max-width: 34rem; margin: 9vh auto 0; }
+  .empty h2 { margin: 0 0 10px; font: 600 27px/1.2 var(--serif); letter-spacing: -.01em; text-wrap: balance; }
+  .empty p { margin: 0 0 12px; color: var(--muted); font-size: 16.5px; line-height: 1.55; text-wrap: pretty; }
+  .empty ul { list-style: none; margin: 24px 0 0; padding: 18px 0 0; border-top: 1px solid var(--line); display: grid; gap: 14px; }
+  .empty li { display: flex; gap: 12px; align-items: flex-start; font-size: 16px; line-height: 1.5; }
+  .empty li svg { margin-top: 3px; color: var(--muted); }
+  .empty code { font: 14px var(--mono); background: var(--panel); border: 1px solid var(--line); padding: 1px 6px; }
+  .steps { list-style: none; margin: 22px 0 0; padding: 0; display: grid; gap: 12px; }
+  .steps li { display: flex; align-items: center; gap: 12px; color: var(--faint); font-size: 16px; }
+  .steps li .mark { position: relative; width: 16px; height: 16px; border: 1.5px solid var(--line); flex: none; }
+  .steps li.active { color: var(--text); }
+  .steps li.active .mark { border-color: var(--text); }
+  .steps li.active .mark::after { content: ""; position: absolute; inset: 3px; background: var(--text); animation: pulse 1.1s ease-in-out infinite; }
+  .steps li.done { color: var(--muted); }
+  .steps li.done .mark { border-color: var(--ok); background: var(--ok); }
+  .steps li.done .mark::after { content: ""; position: absolute; left: 4px; top: 0; width: 4px; height: 8px; border: solid var(--paper); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+  #latest { position: absolute; right: 28px; bottom: 22px; background: var(--ink); border-color: var(--ink); color: var(--on-ink); box-shadow: var(--shadow); }
+  #latest:hover:not(:disabled) { background: color-mix(in oklch, var(--ink) 84%, var(--paper)); border-color: var(--ink); }
+
+  /* ---- narrow screens: the setup column becomes a panel above the transcript ---- */
+  @media (max-width: 820px) {
+    .top { display: flex; }
+    .side .wordmark { display: none; }
+    #setupToggle { margin-left: auto; }
+    .app { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    .side { max-height: 60vh; border-right: 0; border-bottom: 1px solid var(--text); padding: 8px 16px 14px; }
+    .side section:first-of-type { border-top: 0; }
+    .side.collapsed { display: none; }
+    .bar, .scroll { padding-left: 16px; padding-right: 16px; }
+    .bar { gap: 6px; }
+    .status { flex-basis: 100%; }
+    .bar .btn { flex: 1; min-height: 40px; }
+    .bar .btn.ghost { border-color: var(--line); }
+    #banner { margin-left: 16px; margin-right: 16px; }
+    .btn, select { min-height: 44px; }
+    .seg2 label { padding: 10px 8px; }
+    .src-head label { padding: 6px 0 6px 10px; }
+    .row { grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; }
+    .row .t { grid-column: 1; grid-row: 1; text-align: left; }
+    .row .who { grid-column: 2; grid-row: 1; }
+    .row .tx { grid-column: 1 / -1; grid-row: 2; }
+    .row.nameless .who, .row.timeless .t { display: none; }
+    .row.nameless { padding-top: 2px; }
+    .row.timeless .t + .who { grid-column: 1 / -1; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><rect x="14" y="5" width="4" height="4"/><rect x="6" y="15" width="4" height="4"/></symbol>
+</svg>
+
+<header class="top">
+  <h1 class="wordmark">LiveTranscribe</h1>
+  <button class="btn sm" id="setupToggle" aria-controls="side" aria-expanded="true"><svg class="i"><use href="#i-sliders"/></svg>Setup</button>
+</header>
+
+<div class="app">
+  <aside class="side" id="side" aria-label="Setup">
+    <h1 class="wordmark">LiveTranscribe</h1>
+    <div>
+      <button class="btn primary" id="go" disabled><span class="glyph"></span><span id="goText">Start listening</span></button>
+      <p class="go-hint" id="goHint"></p>
+    </div>
+
+    <section aria-labelledby="h-src">
+      <h2 id="h-src">Sources</h2>
+      <div class="src" id="src-system">
+        <div class="src-head"><svg class="i"><use href="#i-monitor"/></svg><span>Computer audio</span>
+          <label><span id="onl-system">On</span><input type="checkbox" class="sw" id="on-system" role="switch" aria-label="Transcribe computer audio" checked></label></div>
+        <select id="system" aria-label="Computer audio device"></select>
+        <div class="meter" aria-hidden="true"><i id="lvl-system"></i></div>
+        <p class="src-note" id="note-system" aria-live="polite"></p>
+      </div>
+      <div class="src" id="src-mic">
+        <div class="src-head"><svg class="i"><use href="#i-mic"/></svg><span>Microphone</span>
+          <label><span id="onl-mic">On</span><input type="checkbox" class="sw" id="on-mic" role="switch" aria-label="Transcribe microphone" checked></label></div>
+        <select id="mic" aria-label="Microphone device"></select>
+        <div class="meter" aria-hidden="true"><i id="lvl-mic"></i></div>
+        <p class="src-note" id="note-mic" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-opt">
+      <h2 id="h-opt">Options</h2>
+      <label class="field"><span>Language</span>
+        <select id="language">
+          <option value="auto">Detect automatically</option><option value="en">English</option><option value="de">Deutsch</option>
+          <option value="fr">Français</option><option value="es">Español</option><option value="it">Italiano</option>
+          <option value="pt">Português</option><option value="nl">Nederlands</option><option value="pl">Polski</option>
+          <option value="el">Ελληνικά</option><option value="ar">العربية</option><option value="zh">中文</option>
+          <option value="ja">日本語</option><option value="ko">한국어</option><option value="vi">Tiếng Việt</option>
+        </select></label>
+      <fieldset><legend>Wording</legend>
+        <div class="seg2">
+          <label title="Keeps fillers such as “uh” and “um”"><input type="radio" name="mode" value="verbatim" checked>As spoken</label>
+          <label title="Leaves out fillers"><input type="radio" name="mode" value="clean">Cleaned up</label>
+        </div></fieldset>
+      <label class="check" id="echoRow"><input type="checkbox" id="echo" checked>
+        <span><b>Ignore speaker echo</b><small>If the microphone picks up your speakers, keep only the computer-audio line.</small></span></label>
+    </section>
+
+    <section aria-labelledby="h-spk">
+      <h2 id="h-spk">Speakers</h2>
+      <ul id="speakers"></ul>
+      <p class="hint" id="spkHint">Speakers appear here as they talk.</p>
+    </section>
+
+    <div class="side-foot"><p id="device"></p><p id="stats"></p></div>
+  </aside>
+
+  <main class="pane">
+    <div class="bar">
+      <div class="status loading" id="status"><span class="dot"></span><span id="statusText">Connecting</span><time id="clock" hidden>0:00</time></div>
+      <button class="btn sm ghost" id="copy">Copy</button>
+      <button class="btn sm ghost" id="txt">Save .txt</button>
+      <button class="btn sm ghost" id="json">Save .json</button>
+      <button class="btn sm ghost" id="clear">Clear</button>
+    </div>
+    <div id="banner" role="alert" hidden><span id="bannerText"></span><button id="bannerX" aria-label="Dismiss">×</button></div>
+    <div class="scroll" id="scroll">
+      <div class="doc" id="feed" role="log" aria-label="Transcript"></div>
+      <div class="empty" id="empty"></div>
+    </div>
+    <button class="btn sm" id="latest" hidden><svg class="i"><use href="#i-down"/></svg>Jump to latest</button>
+  </main>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const feed = $("feed"), scroller = $("scroll");
+const store = { get: (k, d) => { try { const v = JSON.parse(localStorage.getItem("lt." + k)); return v ?? d; } catch { return d; } },
+                set: (k, v) => { try { localStorage.setItem("lt." + k, JSON.stringify(v)); } catch { /* private mode / full */ } } };
+const SRC = { system: "Computer audio", mic: "Microphone" };
+const ICON = { system: "i-monitor", mic: "i-mic" };
+
+const S = { conn: false, state: "loading", msg: "Connecting", startedAt: null, stopping: false, sources: null,
+            sessions: [], names: store.get("names", {}), speakers: new Map(), perSession: {}, segs: new Map(),
+            lastSeen: {}, lastSound: {}, listenSince: 0, step: -1 };
+
+// ---------------------------------------------------------------------------------------------------------------
+// time + names
+// ---------------------------------------------------------------------------------------------------------------
+function fmtElapsed(s) {
+  s = Math.max(0, Math.floor(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+const wall = t => new Date(t * 1000).toLocaleTimeString([], { hour12: false });
+function sessionFor(t) {            // the latest session that started at or before t
+  let found = null;
+  for (const s of S.sessions) if (s.start <= t + 2) found = s;
+  return found;
+}
+const spkKey = (sess, source, k) => `${sess ? sess.id : "s0"}|${source}|${k}`;
+const nameOf = (key, fallback) => S.names[key] || fallback;
+function saveNames() {
+  const keys = Object.keys(S.names);
+  for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete S.names[k];   // keep the newest 300
+  store.set("names", S.names);
+}
+const spkColor = i => `var(--s${i % 8})`;
+function speakerInfo(key, source, fallback, isCurrent) {
+  let sp = S.speakers.get(key);
+  if (!sp) {
+    const sess = key.split("|")[0], n = S.perSession[sess] = (S.perSession[sess] || 0) + 1;   // colours follow order of appearance
+    sp = { key, source, fallback, color: spkColor(n - 1) }; S.speakers.set(key, sp);
+    if (isCurrent) addSpeakerRow(sp);
+  }
+  return sp;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// connection
+// ---------------------------------------------------------------------------------------------------------------
+let ws, retry = 0;
+function connect() {
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onopen = () => { S.conn = true; retry = 0; hideBanner("conn"); render(); };
+  ws.onclose = () => { S.conn = false; S.stopping = false; showBanner("Lost the connection to LiveTranscribe. Reconnecting …", "conn"); render(); setTimeout(connect, Math.min(1000 + retry++ * 500, 5000)); };
+  ws.onmessage = e => handle(JSON.parse(e.data));
+}
+const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+
+function handle(m) {
+  switch (m.type) {
+    case "status": {
+      S.state = m.state; S.msg = m.message || ""; S.startedAt = m.started_at || null;
+      const d = m.device || {};
+      $("device").innerHTML = d.backend ? `Running on <b>${esc(d.device_name)}</b> (${esc({ cuda: "CUDA", rocm: "ROCm", cpu: "CPU" }[d.backend] || d.backend)}, ${esc(d.dtype)})` : "";
+      if (m.state === "listening" && !S.listenSince) S.listenSince = Date.now();
+      if (m.state !== "listening") S.listenSince = 0;
+      if (m.state === "stopping") S.stopping = true; else if (m.state !== "listening") S.stopping = false;
+      const l = S.msg;
+      S.step = /^Loading Cohere/.test(l) ? 0 : /^Loading nvidia/.test(l) ? 1 : /^Warming/.test(l) ? 2 : /^Ready/.test(l) ? 3 : S.step;
+      render(); break;
+    }
+    case "sources": S.sources = m; fillSources(); render(); break;
+    case "history": { for (const it of m.items) it.type === "session" ? addSession(it, true) : upsert(it, true); finishBatch(); if (narrow.matches && m.items.length) setSetup(false); break; }
+    case "session": addSession(m, false); break;
+    case "segment": upsert(m, false); break;
+    case "retract": remove(m.id); break;
+    case "level": setLevel(m.source, m.level); break;
+    case "stats": setStats(m); break;
+    case "stopped": S.stopping = false; for (const k of ["system", "mic"]) setLevel(k, 0); render(); break;
+    case "error": showBanner(m.message, "err:" + m.message); break;
+  }
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------------------------------------------------------------------------------------------------------------
+// banner
+// ---------------------------------------------------------------------------------------------------------------
+let bannerId = null;
+function showBanner(text, id) { bannerId = id; $("bannerText").textContent = text; $("banner").hidden = false; }
+function hideBanner(id) { if (!id || id === bannerId) { $("banner").hidden = true; bannerId = null; } }
+$("bannerX").onclick = () => hideBanner();
+
+// ---------------------------------------------------------------------------------------------------------------
+// sources + options
+// ---------------------------------------------------------------------------------------------------------------
+function fillSources() {
+  for (const kind of ["system", "mic"]) {
+    const sel = $(kind), want = sel.value || store.get("dev." + kind, "");
+    sel.innerHTML = "";
+    for (const s of S.sources[kind]) { const o = new Option(s.label, s.name); o.title = s.label; sel.add(o); }
+    if ([...sel.options].some(o => o.value === want)) sel.value = want;
+    sel.title = sel.selectedOptions[0]?.title || "";
+  }
+}
+for (const k of ["system", "mic"]) {
+  $("on-" + k).checked = store.get("on." + k, true);
+  $("on-" + k).onchange = () => { store.set("on." + k, $("on-" + k).checked); render(); };
+  $(k).onchange = () => { store.set("dev." + k, $(k).value); $(k).title = $(k).selectedOptions[0]?.title || ""; };
+}
+$("language").value = store.get("language", "auto");
+$("language").onchange = () => store.set("language", $("language").value);
+const mode = () => document.querySelector('input[name="mode"]:checked').value;
+for (const r of document.querySelectorAll('input[name="mode"]')) { r.checked = r.value === store.get("mode", "verbatim"); r.onchange = () => store.set("mode", mode()); }
+$("echo").checked = store.get("echo", true);
+$("echo").onchange = () => store.set("echo", $("echo").checked);
+
+$("go").onclick = () => {
+  if (S.state === "listening") { S.stopping = true; render(); return send({ cmd: "stop" }); }
+  send({ cmd: "start", system: $("on-system").checked ? $("system").value : null, mic: $("on-mic").checked ? $("mic").value : null,
+         language: $("language").value, mode: mode(), echo_suppress: $("echo").checked });
+};
+$("setupToggle").onclick = () => setSetup($("side").classList.contains("collapsed"));
+
+function setLevel(kind, v) {
+  $("lvl-" + kind).style.width = (v * 100).toFixed(0) + "%";
+  if (v > 0.12) S.lastSound[kind] = Date.now();
+}
+function setStats(m) {
+  const el = $("stats");
+  el.className = m.asr_queue > 2 ? "bad" : "";
+  el.textContent = m.asr_queue > 2 ? `Falling behind: ${m.asr_queue} pieces waiting, so text is delayed.` : (m.asr_ms ? `Speech recognition: ${m.asr_ms} ms per update` : "");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// render of controls / status / empty state
+// ---------------------------------------------------------------------------------------------------------------
+const STEPS = ["Speech recognition model", "Speaker model", "Warm-up on this device"];
+const narrow = matchMedia("(max-width: 820px)");
+function setSetup(open) { $("side").classList.toggle("collapsed", !open); $("setupToggle").setAttribute("aria-expanded", String(open)); }
+let wasListening = false;
+function render() {
+  if (narrow.matches && (S.state === "listening") !== wasListening) setSetup(S.state !== "listening");
+  wasListening = S.state === "listening";
+  const listening = S.state === "listening" && !S.stopping, busy = S.state === "listening" || S.stopping;
+  const st = $("status"), kind = !S.conn ? "offline" : S.stopping ? "stopping" : S.state;
+  st.className = "status " + kind;
+  $("statusText").textContent = { offline: "Server not reachable", stopping: "Finishing the last words", loading: "Loading models", ready: "Ready", listening: "Listening", error: "Error" }[kind] || kind;
+  $("clock").hidden = !listening;
+
+  const on = { system: $("on-system").checked, mic: $("on-mic").checked };
+  for (const k of ["system", "mic"]) {
+    $("src-" + k).classList.toggle("off", !on[k]);
+    $("onl-" + k).textContent = on[k] ? "On" : "Off";
+    $("on-" + k).disabled = busy; $(k).disabled = busy || !on[k];
+    if (!on[k]) { $("note-" + k).textContent = ""; setLevel(k, 0); }
+  }
+  for (const id of ["language", "echo"]) $(id).disabled = busy;
+  for (const r of document.querySelectorAll('input[name="mode"]')) r.disabled = busy;
+  $("echoRow").style.display = on.system && on.mic ? "" : "none";
+
+  const go = $("go");
+  go.classList.toggle("stop", busy); go.classList.toggle("primary", !busy);
+  let label = "Start listening", disabled = true, hint = "";
+  if (!S.conn) hint = "Waiting for the server.";
+  else if (S.stopping) label = "Stopping …";
+  else if (listening) { label = "Stop"; disabled = false; hint = "Everything stays on this computer."; }
+  else if (S.state === "loading") hint = "Loading models first.";
+  else if (S.state === "error") hint = "The models could not be loaded.";
+  else { disabled = !(on.system || on.mic) || !S.sources; hint = !(on.system || on.mic) ? "Turn on at least one source." : ""; }
+  $("goText").textContent = label; go.disabled = disabled;
+  $("goHint").textContent = hint;
+  renderEmpty();
+}
+
+function renderEmpty() {
+  const el = $("empty"), has = feed.querySelector(".seg") !== null;
+  el.hidden = has;
+  if (has) return;
+  let html;
+  if (!S.conn) {
+    html = `<h2>Can’t reach the server</h2><p>Start it with <code>uv run livetranscribe.py</code>. This page reconnects by itself.</p>`;
+  } else if (S.state === "loading") {
+    const steps = STEPS.map((t, i) => `<li class="${i < S.step ? "done" : i === S.step ? "active" : ""}"><span class="mark"></span>${t}</li>`).join("");
+    html = `<h2>Getting ready</h2><p>The first start downloads about 1 GB of model files. Download progress shows in the terminal that runs the server.</p><ul class="steps">${steps}</ul>`;
+  } else if (S.state === "error") {
+    html = `<h2>The models did not load</h2><p>${esc(S.msg)}</p><p>Check the terminal for the full error. Setting <code>LT_DEVICE=cpu</code> forces CPU mode.</p>`;
+  } else if (S.state === "listening" || S.stopping) {
+    html = `<h2>Listening</h2><p>Text appears here as soon as someone speaks.</p>`;
+  } else {
+    html = `<h2>Nothing transcribed yet</h2><p>Choose what to transcribe on the left, then press <b>Start listening</b>.</p>
+      <ul>
+        <li><svg class="i"><use href="#i-monitor"/></svg><span><b>Computer audio</b> is whatever your speakers play: calls, videos, meetings.</span></li>
+        <li><svg class="i"><use href="#i-mic"/></svg><span><b>Microphone</b> is you and the people in the room. Both are transcribed separately.</span></li>
+        <li><svg class="i"><use href="#i-sliders"/></svg><span>Speakers are told apart automatically. Rename them by clicking a name.</span></li>
+      </ul>`;
+  }
+  if (el.dataset.k !== html) { el.innerHTML = html; el.dataset.k = html; }
+}
+
+// elapsed clock + "no sound" notes
+setInterval(() => {
+  if (S.state === "listening" && S.startedAt) $("clock").textContent = fmtElapsed(Date.now() / 1000 - S.startedAt);
+  for (const k of ["system", "mic"]) {
+    const note = $("note-" + k);
+    const idle = S.state === "listening" && $("on-" + k).checked && Date.now() - S.listenSince > 8000 && Date.now() - (S.lastSound[k] || 0) > 8000;
+    note.textContent = idle ? (k === "system" ? "No sound for a while. Play something, or pick another output." : "No sound for a while. Check the microphone.") : "";
+  }
+  const now = Date.now();
+  for (const li of $("speakers").children) li.classList.toggle("live", S.state === "listening" && now - (S.lastSeen[li.dataset.key] || 0) < 2500);
+}, 500);
+
+// ---------------------------------------------------------------------------------------------------------------
+// speakers panel
+// ---------------------------------------------------------------------------------------------------------------
+function clearSpeakerList() { $("speakers").innerHTML = ""; $("spkHint").hidden = false; }
+function addSpeakerRow(sp) {
+  $("spkHint").hidden = true;
+  const li = document.createElement("li"); li.dataset.key = sp.key; li.style.setProperty("--spk", sp.color);
+  li.innerHTML = `<span class="swatch"></span><input type="text" maxlength="40" spellcheck="false" aria-label="Name of ${esc(sp.fallback)} (${SRC[sp.source]})"><svg class="i src-ic"><title>${SRC[sp.source]}</title><use href="#${ICON[sp.source]}"/></svg><span class="talking" title="Speaking now"></span>`;
+  const inp = li.querySelector("input"); inp.value = nameOf(sp.key, sp.fallback);
+  inp.oninput = () => { const v = inp.value.trim(); if (v && v !== sp.fallback) S.names[sp.key] = v; else delete S.names[sp.key]; saveNames(); applyName(sp.key, v || sp.fallback); };
+  inp.onblur = () => { inp.value = nameOf(sp.key, sp.fallback); };
+  inp.onkeydown = e => { if (e.key === "Enter") inp.blur(); };
+  $("speakers").append(li);
+}
+function applyName(key, text) { for (const n of feed.querySelectorAll(".who")) if (n.dataset.key === key) n.querySelector("span").textContent = text; }
+function focusSpeaker(key) {
+  const li = [...$("speakers").children].find(l => l.dataset.key === key); if (!li) return;
+  setSetup(true);
+  const inp = li.querySelector("input"); inp.focus(); inp.select();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// transcript
+// ---------------------------------------------------------------------------------------------------------------
+let pending = false;
+let stick = true;                    // follow the newest line until the reader scrolls up
+function atBottom() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40; }
+function place(el, start) {
+  let i = feed.children.length - 1;
+  while (i >= 0 && parseFloat(feed.children[i].dataset.start) > start) i--;
+  feed.insertBefore(el, feed.children[i + 1] || null);
+}
+function sepFor(s) {
+  const el = document.createElement("div"); el.className = "sep"; el.dataset.start = s.start - 0.001; el.dataset.id = s.id;
+  el.textContent = `Session started ${wall(s.start)}`;
+  return el;
+}
+function addSession(m, quiet) {
+  if (S.sessions.some(s => s.id === m.id)) return;
+  const s = { id: m.id, start: m.start };
+  S.sessions.push(s); S.sessions.sort((a, b) => a.start - b.start);
+  place(sepFor(s), s.start - 0.001);
+  if (!quiet) { clearSpeakerList(); S.lastSeen = {}; scroll(); }
+  schedule();
+}
+function upsert(m, quiet) {
+  let rec = S.segs.get(m.id);
+  if (!rec) { rec = { el: document.createElement("div") }; rec.el.className = "seg"; S.segs.set(m.id, rec); }
+  rec.data = m;
+  rec.el.dataset.start = m.start; rec.el.dataset.id = m.id;
+  rec.el.classList.toggle("partial", !m.final);
+  const sess = sessionFor(m.start), current = !!sess && sess === S.sessions[S.sessions.length - 1];
+  rec.el.innerHTML = "";
+  for (const t of m.turns) {
+    const key = spkKey(sess, m.source, t.speaker), sp = speakerInfo(key, m.source, t.label, current);
+    if (!quiet) S.lastSeen[key] = Date.now();
+    const row = document.createElement("div"); row.className = "row"; row.dataset.key = key; row.dataset.t = t.start;
+    row.style.setProperty("--spk", sp.color);
+    const tm = document.createElement("div"); tm.className = "t"; tm.textContent = fmtElapsed(t.start - (sess ? sess.start : m.start)); tm.title = wall(t.start);
+    const who = document.createElement("button"); who.type = "button"; who.className = "who" + (current ? " edit" : ""); who.dataset.key = key;
+    who.innerHTML = `<svg class="i"><use href="#${ICON[m.source]}"/></svg><span></span>`;
+    who.querySelector("span").textContent = nameOf(key, t.label);
+    who.title = `${SRC[m.source]}${current ? ". Click to rename" : ""}`;
+    if (current) who.onclick = () => focusSpeaker(key); else who.tabIndex = -1;
+    const tx = document.createElement("div"); tx.className = "tx"; tx.textContent = t.text;
+    row.append(tm, who, tx); rec.el.append(row);
+  }
+  place(rec.el, m.start);
+  if (!quiet) { schedule(); if (stick) scroll(); else $("latest").hidden = false; }
+  renderEmpty();
+}
+function remove(id) { const r = S.segs.get(id); if (r) { r.el.remove(); S.segs.delete(id); schedule(); renderEmpty(); } }
+function finishBatch() { schedule(); scroll(); renderEmpty(); }
+
+// Hide a speaker's name when the previous line is the same speaker, and show times only at the start of a block or every 30 s.
+function schedule() { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; reflow(); }); } }
+function reflow() {
+  let prevKey = null, lastTime = -1e9;
+  for (const child of feed.children) {
+    if (child.classList.contains("sep")) { prevKey = null; lastTime = -1e9; continue; }
+    for (const row of child.children) {
+      const t = parseFloat(row.dataset.t), same = row.dataset.key === prevKey;
+      row.classList.toggle("nameless", same);
+      row.classList.toggle("first", !same);
+      const showTime = !same || t - lastTime >= 30;
+      row.classList.toggle("timeless", !showTime);
+      if (showTime) lastTime = t;
+      prevKey = row.dataset.key;
+    }
+  }
+}
+function scroll() { stick = true; scroller.scrollTop = scroller.scrollHeight; $("latest").hidden = true; }
+scroller.addEventListener("scroll", () => { stick = atBottom(); if (stick) $("latest").hidden = true; });
+$("latest").onclick = scroll;
+
+// ---------------------------------------------------------------------------------------------------------------
+// export
+// ---------------------------------------------------------------------------------------------------------------
+function lines() {
+  const out = [];
+  for (const rec of S.segs.values()) if (rec.data.final) {
+    const sess = sessionFor(rec.data.start);
+    for (const t of rec.data.turns) out.push({ t: t.start, session: sess, source: rec.data.source, speaker: nameOf(spkKey(sess, rec.data.source, t.speaker), t.label), text: t.text });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+function asText() {
+  const out = []; let prev = null, last;
+  for (const l of lines()) {
+    if (l.session !== last) { out.push((out.length ? "\n" : "") + `Session started ${l.session ? wall(l.session.start) : ""}`.trim()); last = l.session; prev = null; }
+    const e = fmtElapsed(l.t - (l.session ? l.session.start : l.t));
+    if (prev === l.speaker + l.source) out.push(`        ${l.text}`); else out.push(`[${e}] ${l.speaker}: ${l.text}`);
+    prev = l.speaker + l.source;
+  }
+  return out.join("\n");
+}
+const save = (name, text, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+const flash = (btn, text) => { const o = btn.textContent; btn.textContent = text; setTimeout(() => btn.textContent = o, 1400); };
+function nothingYet() { if (lines().length) return false; showBanner("There is no finished text to export yet.", "export"); return true; }
+$("copy").onclick = async () => { if (nothingYet()) return; try { await navigator.clipboard.writeText(asText()); flash($("copy"), "Copied"); } catch { showBanner("The browser blocked copying. Use Save .txt instead.", "copy"); } };
+$("txt").onclick = () => { if (!nothingYet()) save(`transcript-${stamp()}.txt`, asText(), "text/plain"); };
+$("json").onclick = () => { if (!nothingYet()) save(`transcript-${stamp()}.json`, JSON.stringify(lines().map(l => ({
+  time: new Date(l.t * 1000).toISOString(), elapsed_seconds: Math.round((l.t - (l.session ? l.session.start : l.t)) * 10) / 10, source: l.source, speaker: l.speaker, text: l.text })), null, 2), "application/json"); };
+$("clear").onclick = () => {
+  if (S.segs.size && !confirm("Remove the whole transcript from this page?")) return;
+  S.segs.clear(); feed.innerHTML = "";
+  // a running session keeps its marker, so its lines still get the right times and names
+  S.sessions = S.state === "listening" ? S.sessions.slice(-1) : [];
+  for (const s of S.sessions) feed.append(sepFor(s));
+  if (!S.sessions.length) clearSpeakerList();
+  send({ cmd: "clear" }); renderEmpty();
+};
+
+render();
+connect();
+</script>
+</body>
+</html>
