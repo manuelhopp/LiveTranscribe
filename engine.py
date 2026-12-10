@@ -54,6 +54,7 @@ MIN_SPEECH = 0.25            # shorter blips are dropped
 PAD_PRE, PAD_POST = 0.15, 0.2
 PARTIAL_EVERY = 1.0          # minimum gap between partial transcripts of an open segment
 KEEP_AUDIO = 150.0           # seconds of audio / activity kept for open segments
+LATE_SWITCH_WORDS = 3        # most words moved to the next speaker when a switch lands mid-sentence
 
 
 # =================================================================================================
@@ -246,6 +247,10 @@ class StreamingDiarizer:
 # =================================================================================================
 # Speaker assignment
 # =================================================================================================
+def _ends_sentence(word: str) -> bool:
+    return word.rstrip("\"'”’»)]").endswith((".", "?", "!", "…"))
+
+
 def assign_turns(words, probs: np.ndarray, label: Callable[[int], str]):
     """Group timed words into speaker turns. ``probs``: (frames, 8) for the same audio as ``words``."""
     if not words:
@@ -264,6 +269,16 @@ def assign_turns(words, probs: np.ndarray, label: Callable[[int], str]):
     for i in range(1, len(spk) - 1):
         if spk[i - 1] == spk[i + 1] != spk[i]:
             spk[i] = spk[i - 1]
+    # A switch just after a new sentence began ("I'm ready. The woman | was rich") means the diarizer
+    # reacted late: give the first words of that sentence to the new speaker.
+    for i in range(1, len(spk)):
+        if spk[i] == spk[i - 1] or _ends_sentence(words[i - 1][0]) or not words[i][0][:1].islower():
+            continue  # no switch, a switch between sentences, or the next word may start a sentence
+        for j in range(i - 1, max(i - 1 - LATE_SWITCH_WORDS, 0), -1):
+            if _ends_sentence(words[j - 1][0]):
+                if all(k == spk[i - 1] for k in spk[j - 1:i]):
+                    spk[j:i] = [spk[i]] * (i - j)
+                break
     turns: list[dict] = []
     for (w, s, e), k in zip(words, spk):
         if turns and turns[-1]["speaker"] == k:
