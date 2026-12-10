@@ -329,10 +329,13 @@ class SourceStream:
         self.last_partial_t = 0.0
         self.partial_cost = 0.0
         self.last_level_t = 0.0
+        self.muted = False       # muted audio is replaced by silence: open lines end normally, speaker identities stay
         self.thread = threading.Thread(target=self._loop, daemon=True, name=f"stream-{name}")
 
     # --- called from the capture thread ----------------------------------------------------------
     def on_audio(self, x: np.ndarray) -> None:
+        if self.muted:
+            x = np.zeros_like(x)
         try:
             self.inq.put_nowait((x, time.time()))
         except queue.Full:  # processing stalled: drop the oldest block rather than grow without bound
@@ -493,6 +496,17 @@ class Session:
         self.captures[name] = cap
         stream.thread.start()
         cap.start()
+
+    def set_muted(self, name: str, muted: bool) -> bool:
+        """Mute or unmute one source; returns False if the session has no such source."""
+        stream = self.streams.get(name)
+        if stream is None:
+            return False
+        stream.muted = muted
+        return True
+
+    def muted(self) -> list[str]:
+        return [n for n, s in self.streams.items() if s.muted]
 
     def _capture_ended(self, name: str, err: str | None) -> None:
         if err:

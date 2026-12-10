@@ -179,6 +179,11 @@
   .status.error .dot, .status.offline .dot { background: var(--rec); }
   .status time { font: 500 15px var(--mono); color: var(--muted); }
   @keyframes pulse { 50% { opacity: .3; } }
+  .status:has(+ #mute:not([hidden])) { margin-right: 12px; }
+  #mute { margin-right: auto; }
+  .tools { display: flex; gap: 4px; margin-left: auto; }   /* the export buttons wrap as one group */
+  #mute[aria-pressed="true"] { background: var(--warn-bg); border-color: color-mix(in oklch, var(--warn) 45%, transparent); color: var(--warn); }
+  #mute[aria-pressed="true"]:hover { background: color-mix(in oklch, var(--warn) 14%, var(--warn-bg)); }
 
   #banner { flex: none; display: flex; gap: 12px; align-items: flex-start; margin: 12px 24px 0; padding: 10px 12px; border: 1px solid color-mix(in oklch, var(--warn) 45%, transparent); background: var(--warn-bg); color: var(--warn); font-size: 14.5px; }
   #banner span { flex: 1; }
@@ -237,7 +242,10 @@
     .bar, .scroll { padding-left: 16px; padding-right: 16px; }
     .bar { gap: 6px; }
     .status { flex-basis: 100%; }
+    .status:has(+ #mute:not([hidden])) { flex: 1 1 auto; margin-right: 0; }
+    .tools { flex-basis: 100%; gap: 6px; }
     .bar .btn { flex: 1; min-height: 40px; }
+    .bar #mute { flex: none; margin-right: 0; }
     .bar .btn.ghost { border-color: var(--line); }
     #banner { margin-left: 16px; margin-right: 16px; }
     .btn, select { min-height: 44px; }
@@ -258,7 +266,8 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12"/><path d="M8 20h8M12 16v4"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
-  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 3l16 18"/></symbol>
+  <symbol id="i-down"viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
   <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><rect x="14" y="5" width="4" height="4"/><rect x="6" y="15" width="4" height="4"/></symbol>
 </svg>
 
@@ -324,10 +333,13 @@
   <main class="pane">
     <div class="bar">
       <div class="status loading" id="status"><span class="dot"></span><span id="statusText">Connecting</span><time id="clock" hidden>0:00</time></div>
-      <button class="btn sm ghost" id="copy">Copy</button>
-      <button class="btn sm ghost" id="txt">Save .txt</button>
-      <button class="btn sm ghost" id="json">Save .json</button>
-      <button class="btn sm ghost" id="clear">Clear</button>
+      <button class="btn sm" id="mute" hidden aria-pressed="false" title="Stop transcribing the microphone for now (shortcut: M)"><svg class="i"><use href="#i-mic"/></svg><span id="muteText">Mute mic</span></button>
+      <div class="tools">
+        <button class="btn sm ghost" id="copy">Copy</button>
+        <button class="btn sm ghost" id="txt">Save .txt</button>
+        <button class="btn sm ghost" id="json">Save .json</button>
+        <button class="btn sm ghost" id="clear">Clear</button>
+      </div>
     </div>
     <div id="banner" role="alert" hidden><span id="bannerText"></span><button id="bannerX" aria-label="Dismiss">×</button></div>
     <div class="scroll" id="scroll">
@@ -349,7 +361,7 @@ const ICON = { system: "i-monitor", mic: "i-mic" };
 
 const S = { conn: false, state: "loading", msg: "Connecting", startedAt: null, stopping: false, sources: null,
             sessions: [], names: store.get("names", {}), speakers: new Map(), perSession: {}, segs: new Map(),
-            lastSeen: {}, lastSound: {}, listenSince: 0, step: -1 };
+            lastSeen: {}, lastSound: {}, listenSince: 0, step: -1, active: [], muted: [] };
 
 // ---------------------------------------------------------------------------------------------------------------
 // time + names
@@ -399,6 +411,7 @@ function handle(m) {
   switch (m.type) {
     case "status": {
       S.state = m.state; S.msg = m.message || ""; S.startedAt = m.started_at || null;
+      S.active = m.active || []; S.muted = m.muted || [];
       const d = m.device || {};
       $("device").innerHTML = d.backend ? `Running on <b>${esc(d.device_name)}</b> (${esc({ cuda: "CUDA", rocm: "ROCm", cpu: "CPU" }[d.backend] || d.backend)}, ${esc(d.dtype)})` : "";
       if (m.state === "listening" && !S.listenSince) S.listenSince = Date.now();
@@ -459,6 +472,18 @@ $("go").onclick = () => {
          language: $("language").value, mode: mode(), echo_suppress: $("echo").checked });
 };
 $("setupToggle").onclick = () => setSetup($("side").classList.contains("collapsed"));
+function toggleMute() {
+  if ($("mute").hidden) return;
+  const muted = !S.muted.includes("mic");
+  S.muted = muted ? [...S.muted, "mic"] : S.muted.filter(k => k !== "mic");   // the server's status confirms it
+  render(); send({ cmd: "mute", source: "mic", muted });
+}
+$("mute").onclick = toggleMute;
+document.addEventListener("keydown", e => {
+  if (e.key.toLowerCase() !== "m" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.target.closest("input, select, textarea, [contenteditable]")) return;
+  e.preventDefault(); toggleMute();
+});
 
 function setLevel(kind, v) {
   $("lvl-" + kind).style.width = (v * 100).toFixed(0) + "%";
@@ -485,6 +510,12 @@ function render() {
   st.className = "status " + kind;
   $("statusText").textContent = { offline: "Disconnected", stopping: "Finishing up", loading: "Loading models", ready: "Ready", listening: "Listening", error: "Error" }[kind] || kind;
   $("clock").hidden = !listening;
+  const mute = $("mute"), micMuted = S.muted.includes("mic");
+  mute.hidden = !listening || !S.active.includes("mic");
+  mute.setAttribute("aria-pressed", String(micMuted));
+  mute.querySelector("use").setAttribute("href", micMuted ? "#i-mic-off" : "#i-mic");
+  $("muteText").textContent = micMuted ? "Mic muted" : "Mute mic";
+  mute.title = micMuted ? "Resume transcribing the microphone (shortcut: M)" : "Stop transcribing the microphone for now (shortcut: M)";
 
   const on = { system: $("on-system").checked, mic: $("on-mic").checked };
   for (const k of ["system", "mic"]) {
@@ -542,7 +573,7 @@ setInterval(() => {
   for (const k of ["system", "mic"]) {
     const note = $("note-" + k);
     const idle = S.state === "listening" && $("on-" + k).checked && Date.now() - S.listenSince > 8000 && Date.now() - (S.lastSound[k] || 0) > 8000;
-    note.textContent = idle ? (k === "system" ? "No audio detected. Check playback or choose another output device." : "No audio detected. Check your microphone.") : "";
+    note.textContent = S.state === "listening" && S.muted.includes(k) ? "Muted. Nothing from this source is transcribed." : idle ?(k === "system" ? "No audio detected. Check playback or choose another output device." : "No audio detected. Check your microphone.") : "";
   }
   const now = Date.now();
   for (const li of $("speakers").children) li.classList.toggle("live", S.state === "listening" && now - (S.lastSeen[li.dataset.key] || 0) < 2500);

@@ -73,8 +73,10 @@ class Hub:
 
     def status(self) -> dict:
         info = dict(self.models.info) if self.models else {}
+        sess = self.session
         return {"type": "status", "state": self.state, "message": self.message, "device": info, "log": self.log[-8:],
-                "started_at": self.started_at}
+                "started_at": self.started_at, "active": list(sess.streams) if sess else [],
+                "muted": sess.muted() if sess else []}
 
     def set_state(self, state: str, message: str = "") -> None:
         self.state, self.message = state, message
@@ -149,6 +151,11 @@ class Hub:
         self.set_state("ready", "Ready")
         self.emit({"type": "stopped"})
 
+    def mute(self, source: str, muted: bool) -> None:
+        with self.lock:
+            if self.session and self.session.set_muted(source, muted):
+                self.emit(self.status())
+
 
 async def index(request: web.Request) -> web.StreamResponse:
     return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
@@ -191,6 +198,8 @@ async def ws_handler(request: web.Request) -> web.StreamResponse:
                     await loop.run_in_executor(None, hub.start, cmd)
                 elif name == "stop":
                     await loop.run_in_executor(None, hub.stop)
+                elif name == "mute":
+                    hub.mute(str(cmd.get("source")), bool(cmd.get("muted")))
                 elif name == "clear":
                     with hub.hist_lock:   # a running session keeps its marker
                         live = hub.session.sid if hub.session else None
