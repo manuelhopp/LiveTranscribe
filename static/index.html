@@ -199,7 +199,7 @@
   .row .tx { font: 400 18px/1.6 var(--serif); overflow-wrap: anywhere; max-width: 68ch; text-wrap: pretty; transition: color .3s; }
   .row.nameless .who, .row.timeless .t { visibility: hidden; }
   .partial .tx { color: var(--muted); }
-  .partial .tx::after { content: ""; display: inline-block; width: 8px; height: .9em; margin-left: 4px; vertical-align: -1px; background: var(--muted); animation: pulse 1s steps(2, start) infinite; }
+  .partial .row:last-child .tx::after { content: ""; display: inline-block; width: 8px; height: .9em; margin-left: 4px; vertical-align: -1px; background: var(--muted); animation: pulse 1s steps(2, start) infinite; }
 
   .sep { margin: 40px 0 0; padding-top: 8px; border-top: 2px solid var(--text); font: 500 13px var(--mono); color: var(--muted); }
   .sep:first-child { margin-top: 16px; }
