@@ -56,7 +56,7 @@ When `/dev/kfd` is present, the launcher installs PyTorch from the `rocm7.2` whe
 
 At startup, the app runs a quick GPU self-test. If it fails, the app falls back to CPU and prints the reason to the terminal.
 
-> **Note:** ROCm support has only been tested through dependency resolution (`torch 2.14.1+rocm7.2`); runtime execution has not been verified on AMD hardware yet. Development and testing were done on an NVIDIA RTX 3060 and CPU. Expect a slower first run on ROCm while MIOpen compiles convolution kernels.
+Expect a slower first run on ROCm while MIOpen compiles convolution kernels.
 
 ## Environment variables
 
