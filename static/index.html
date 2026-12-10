@@ -124,6 +124,25 @@
   .src-note:empty { display: none; }
   .src-note { margin: 8px 0 0; font-size: 13px; color: var(--warn); }
 
+  /* file upload */
+  .drop { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px dashed var(--faint); background: var(--paper);
+          cursor: pointer; text-align: left; transition: border-color .12s, background-color .12s; }
+  .drop:hover:not(:disabled), .drop.over { border-color: var(--text); background: color-mix(in oklch, var(--text) 5%, var(--paper)); }
+  .drop.over { border-style: solid; }
+  .drop:disabled { cursor: default; opacity: .5; }
+  .drop svg { width: 22px; height: 22px; color: var(--muted); }
+  .drop b { display: block; font-weight: 600; }
+  .drop small { display: block; color: var(--muted); font-size: 13px; }
+  .fp-head { display: flex; align-items: baseline; gap: 10px; }
+  .fp-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+  .fp-head span { font: 13px var(--mono); color: var(--muted); white-space: nowrap; }
+  .track { height: 4px; margin: 8px 0 6px; background: color-mix(in oklch, var(--text) 11%, transparent); }
+  .track i { display: block; height: 100%; width: 0; background: var(--text); transition: width .3s linear; }
+  .fp-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted); }
+  .fp-foot .btn { padding: 3px 8px; }
+  .file-hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+  .file-hint:empty { display: none; }
+
   /* toggle switch */
   input[type="checkbox"].sw { appearance: none; width: 34px; height: 18px; margin: 0; border: 1.5px solid var(--faint); background: transparent; position: relative; cursor: pointer; flex: none; transition: background-color .12s, border-color .12s; }
   input[type="checkbox"].sw::before { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; background: var(--faint); transition: transform .12s, background-color .12s; }
@@ -267,7 +286,9 @@
   <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12"/><path d="M8 20h8M12 16v4"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
   <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 3l16 18"/></symbol>
-  <symbol id="i-down"viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12v4M12 10v8M15 13v2"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
   <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><rect x="14" y="5" width="4" height="4"/><rect x="6" y="15" width="4" height="4"/></symbol>
 </svg>
 
@@ -300,6 +321,19 @@
         <div class="meter" aria-hidden="true"><i id="lvl-mic"></i></div>
         <p class="src-note" id="note-mic" aria-live="polite"></p>
       </div>
+    </section>
+
+    <section aria-labelledby="h-file">
+      <h2 id="h-file">File</h2>
+      <input type="file" id="fileIn" accept="audio/*,video/*" hidden>
+      <button class="drop" id="drop" type="button"><svg class="i"><use href="#i-upload"/></svg>
+        <span><b>Transcribe an audio or video file</b><small>Choose a file or drop it here</small></span></button>
+      <div id="fileProg" hidden aria-live="polite">
+        <div class="fp-head"><b id="fpName"></b><span id="fpPct"></span></div>
+        <div class="track"><i id="fpBar"></i></div>
+        <div class="fp-foot"><span id="fpText"></span><button class="btn sm ghost" id="fpCancel" type="button">Cancel</button></div>
+      </div>
+      <p class="file-hint" id="fileHint"></p>
     </section>
 
     <section aria-labelledby="h-opt">
@@ -356,12 +390,13 @@ const $ = id => document.getElementById(id);
 const feed = $("feed"), scroller = $("scroll");
 const store = { get: (k, d) => { try { const v = JSON.parse(localStorage.getItem("lt." + k)); return v ?? d; } catch { return d; } },
                 set: (k, v) => { try { localStorage.setItem("lt." + k, JSON.stringify(v)); } catch { /* private mode / full */ } } };
-const SRC = { system: "Computer audio", mic: "Microphone" };
-const ICON = { system: "i-monitor", mic: "i-mic" };
+const SRC = { system: "Computer audio", mic: "Microphone", file: "File" };
+const ICON = { system: "i-monitor", mic: "i-mic", file: "i-file" };
 
 const S = { conn: false, state: "loading", msg: "Connecting", startedAt: null, stopping: false, sources: null,
             sessions: [], names: store.get("names", {}), speakers: new Map(), perSession: {}, segs: new Map(),
-            lastSeen: {}, lastSound: {}, listenSince: 0, step: -1, active: [], muted: [] };
+            lastSeen: {}, lastSound: {}, listenSince: 0, step: -1, active: [], muted: [],
+            file: null, fileDone: 0, upload: null, lastFile: "", fileStopped: false };
 
 // ---------------------------------------------------------------------------------------------------------------
 // time + names
@@ -372,6 +407,7 @@ function fmtElapsed(s) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 const wall = t => new Date(t * 1000).toLocaleTimeString([], { hour12: false });
+const sessionOf = m => S.sessions.find(s => s.id === m.session) || sessionFor(m.start);
 function sessionFor(t) {            // the latest session that started at or before t
   let found = null;
   for (const s of S.sessions) if (s.start <= t + 2) found = s;
@@ -412,6 +448,9 @@ function handle(m) {
     case "status": {
       S.state = m.state; S.msg = m.message || ""; S.startedAt = m.started_at || null;
       S.active = m.active || []; S.muted = m.muted || [];
+      if (m.file && !S.file) S.fileDone = 0;
+      if (S.file && !m.file) S.lastFile = S.file.name;
+      S.file = m.file || null;
       const d = m.device || {};
       $("device").innerHTML = d.backend ? `Running on <b>${esc(d.device_name)}</b> (${esc({ cuda: "CUDA", rocm: "ROCm", cpu: "CPU" }[d.backend] || d.backend)}, ${esc(d.dtype)})` : "";
       if (m.state === "listening" && !S.listenSince) S.listenSince = Date.now();
@@ -428,6 +467,7 @@ function handle(m) {
     case "retract": remove(m.id); break;
     case "level": setLevel(m.source, m.level); break;
     case "stats": setStats(m); break;
+    case "progress": S.fileDone = m.done; renderFile(); break;
     case "stopped": S.stopping = false; for (const k of ["system", "mic"]) setLevel(k, 0); render(); break;
     case "error": showBanner(m.message, "err:" + m.message); break;
   }
@@ -467,7 +507,7 @@ $("echo").checked = store.get("echo", true);
 $("echo").onchange = () => store.set("echo", $("echo").checked);
 
 $("go").onclick = () => {
-  if (S.state === "listening") { S.stopping = true; render(); return send({ cmd: "stop" }); }
+  if (S.state === "listening") { S.stopping = true; S.fileStopped = !!S.file; render(); return send({ cmd: "stop" }); }
   send({ cmd: "start", system: $("on-system").checked ? $("system").value : null, mic: $("on-mic").checked ? $("mic").value : null,
          language: $("language").value, mode: mode(), echo_suppress: $("echo").checked });
 };
@@ -483,6 +523,68 @@ document.addEventListener("keydown", e => {
   if (e.key.toLowerCase() !== "m" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (e.target.closest("input, select, textarea, [contenteditable]")) return;
   e.preventDefault(); toggleMute();
+});
+
+// file upload: the file goes to the local server, which transcribes it with the loaded models
+const canUpload = () => S.conn && S.state === "ready" && !S.stopping && !S.upload;
+function filePct() {
+  const d = S.file && S.file.duration;
+  return d ? Math.min(99, Math.floor(S.fileDone / d * 100)) + "%" : fmtElapsed(S.fileDone);
+}
+function renderFile() {
+  const up = S.upload, f = S.file && S.state === "listening" ? S.file : null, busy = !!(up || f);
+  $("drop").hidden = busy; $("drop").disabled = !canUpload(); $("fileProg").hidden = !busy;
+  let hint = "";
+  if (!busy) {
+    if (S.state === "listening" || S.stopping) hint = "Stop listening to transcribe a file.";
+    else if (S.state === "loading") hint = "Available once the models are loaded.";
+    else if (S.lastFile) hint = `${S.fileStopped ? "Stopped" : "Finished"} “${S.lastFile}”. Language and style follow the options below.`;
+    else hint = "Language and style follow the options below.";
+  }
+  $("fileHint").textContent = hint;
+  if (!busy) return;
+  $("fpName").textContent = (up || f).name; $("fpName").title = (up || f).name;
+  $("fpCancel").hidden = !!(f && S.stopping);
+  if (up) {
+    const pct = Math.floor(up.frac * 100);
+    $("fpPct").textContent = pct + "%"; $("fpBar").style.width = pct + "%"; $("fpText").textContent = "Uploading…";
+  } else {
+    const d = f.duration, pct = d ? Math.min(100, S.fileDone / d * 100) : 0;
+    $("fpPct").textContent = $("clock").textContent = filePct(); $("fpBar").style.width = pct.toFixed(1) + "%";
+    $("fpText").textContent = S.stopping ? "Finishing the last lines…" : d ? `${fmtElapsed(S.fileDone)} of ${fmtElapsed(d)}` : `${fmtElapsed(S.fileDone)} done`;
+  }
+}
+function uploadFile(file) {
+  if (!file || !canUpload()) return;
+  hideBanner("upload");
+  const q = new URLSearchParams({ name: file.name, language: $("language").value, mode: mode() });
+  const x = new XMLHttpRequest();
+  x.open("POST", "/upload?" + q);
+  x.setRequestHeader("X-LiveTranscribe", "1");
+  x.setRequestHeader("Content-Type", "application/octet-stream");
+  x.upload.onprogress = e => { if (e.lengthComputable && S.upload) { S.upload.frac = e.loaded / e.total; renderFile(); } };
+  const done = msg => { S.upload = null; if (msg) showBanner(msg, "upload"); render(); };
+  x.onload = () => { let r = {}; try { r = JSON.parse(x.responseText); } catch { /* not JSON */ } done(x.status === 200 ? "" : r.error || `Upload failed (${x.status}).`); };
+  x.onerror = () => done("Upload failed. Is LiveTranscribe still running?");
+  x.onabort = () => done("");
+  S.upload = { name: file.name, frac: 0, xhr: x }; S.lastFile = ""; S.fileStopped = false; render();
+  x.send(file);
+}
+$("drop").onclick = () => $("fileIn").click();
+$("fileIn").onchange = () => { uploadFile($("fileIn").files[0]); $("fileIn").value = ""; };
+$("fpCancel").onclick = () => { if (S.upload) S.upload.xhr.abort(); else if (S.file) { S.fileStopped = S.stopping = true; render(); send({ cmd: "stop" }); } };
+// drop a file anywhere on the page
+let dragDepth = 0;
+const hasFile = e => [...(e.dataTransfer?.types || [])].includes("Files");
+document.addEventListener("dragenter", e => { if (hasFile(e)) { dragDepth++; $("drop").classList.toggle("over", canUpload()); } });
+document.addEventListener("dragleave", e => { if (hasFile(e) && --dragDepth <= 0) { dragDepth = 0; $("drop").classList.remove("over"); } });
+document.addEventListener("dragover", e => { if (hasFile(e)) { e.preventDefault(); e.dataTransfer.dropEffect = canUpload() ? "copy" : "none"; } });
+document.addEventListener("drop", e => {
+  if (!hasFile(e)) return;
+  e.preventDefault(); dragDepth = 0; $("drop").classList.remove("over");
+  if (!canUpload()) return showBanner(S.state === "ready" ? "A file is already uploading." : "Stop listening before transcribing a file.", "upload");
+  if (narrow.matches) setSetup(true);
+  uploadFile(e.dataTransfer.files[0]);
 });
 
 function setLevel(kind, v) {
@@ -508,7 +610,7 @@ function render() {
   const listening = S.state === "listening" && !S.stopping, busy = S.state === "listening" || S.stopping;
   const st = $("status"), kind = !S.conn ? "offline" : S.stopping ? "stopping" : S.state;
   st.className = "status " + kind;
-  $("statusText").textContent = { offline: "Disconnected", stopping: "Finishing up", loading: "Loading models", ready: "Ready", listening: "Listening", error: "Error" }[kind] || kind;
+  $("statusText").textContent = { offline: "Disconnected", stopping: "Finishing up", loading: "Loading models", ready: "Ready", listening: S.file ? "Transcribing file" : "Listening", error: "Error" }[kind] || kind;
   $("clock").hidden = !listening;
   const mute = $("mute"), micMuted = S.muted.includes("mic");
   mute.hidden = !listening || !S.active.includes("mic");
@@ -534,10 +636,12 @@ function render() {
   if (!S.conn) hint = "Waiting for server connection.";
   else if (S.stopping) label = "Stopping…";
   else if (listening) { label = "Stop"; disabled = false; hint = "All audio is processed locally."; }
+  else if (S.upload) hint = "Uploading a file.";
   else if (S.state === "loading") hint = "Waiting for models to load.";
   else if (S.state === "error") hint = "Failed to load models.";
   else { disabled = !(on.system || on.mic) || !S.sources; hint = !(on.system || on.mic) ? "Enable at least one audio source." : ""; }
   $("goText").textContent = label; go.disabled = disabled;
+  renderFile();
   $("goHint").textContent = hint;
   renderEmpty();
 }
@@ -569,10 +673,10 @@ function renderEmpty() {
 
 // elapsed clock + "no sound" notes
 setInterval(() => {
-  if (S.state === "listening" && S.startedAt) $("clock").textContent = fmtElapsed(Date.now() / 1000 - S.startedAt);
+  if (S.state === "listening" && S.startedAt) $("clock").textContent = S.file ? filePct() : fmtElapsed(Date.now() / 1000 - S.startedAt);
   for (const k of ["system", "mic"]) {
     const note = $("note-" + k);
-    const idle = S.state === "listening" && $("on-" + k).checked && Date.now() - S.listenSince > 8000 && Date.now() - (S.lastSound[k] || 0) > 8000;
+    const idle = S.state === "listening" && !S.file && $("on-" + k).checked && Date.now() - S.listenSince > 8000 && Date.now() - (S.lastSound[k] || 0) > 8000;
     note.textContent = S.state === "listening" && S.muted.includes(k) ? "Muted. Nothing from this source is transcribed." : idle ?(k === "system" ? "No audio detected. Check playback or choose another output device." : "No audio detected. Check your microphone.") : "";
   }
   const now = Date.now();
@@ -606,21 +710,26 @@ function focusSpeaker(key) {
 let pending = false;
 let stick = true;                    // follow the newest line until the reader scrolls up
 function atBottom() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40; }
-function place(el, start) {
+// Order: by session, then by time. A file session's times run ahead of the wall clock (start + position in the file).
+function place(el, ord, start) {
+  el.dataset.ord = ord; el.dataset.start = start;
+  const after = c => +c.dataset.ord > ord || (+c.dataset.ord === ord && parseFloat(c.dataset.start) > start);
   let i = feed.children.length - 1;
-  while (i >= 0 && parseFloat(feed.children[i].dataset.start) > start) i--;
+  while (i >= 0 && after(feed.children[i])) i--;
   feed.insertBefore(el, feed.children[i + 1] || null);
 }
+const sessionTitle = s => s.file ? `File “${s.file}”, transcribed ${wall(s.start)}` : `Session started ${wall(s.start)}`;
 function sepFor(s) {
-  const el = document.createElement("div"); el.className = "sep"; el.dataset.start = s.start - 0.001; el.dataset.id = s.id;
-  el.textContent = `Session started ${wall(s.start)}`;
+  const el = document.createElement("div"); el.className = "sep"; el.dataset.id = s.id;
+  el.dataset.ord = s.start; el.dataset.start = -Infinity;
+  el.textContent = sessionTitle(s);
   return el;
 }
 function addSession(m, quiet) {
   if (S.sessions.some(s => s.id === m.id)) return;
-  const s = { id: m.id, start: m.start };
+  const s = { id: m.id, start: m.start, file: m.file || null };
   S.sessions.push(s); S.sessions.sort((a, b) => a.start - b.start);
-  place(sepFor(s), s.start - 0.001);
+  place(sepFor(s), s.start, -Infinity);
   if (!quiet) { clearSpeakerList(); S.lastSeen = {}; scroll(); }
   schedule();
 }
@@ -628,9 +737,9 @@ function upsert(m, quiet) {
   let rec = S.segs.get(m.id);
   if (!rec) { rec = { el: document.createElement("div") }; rec.el.className = "seg"; S.segs.set(m.id, rec); }
   rec.data = m;
-  rec.el.dataset.start = m.start; rec.el.dataset.id = m.id;
+  rec.el.dataset.id = m.id;
   rec.el.classList.toggle("partial", !m.final);
-  const sess = sessionFor(m.start), current = !!sess && sess === S.sessions[S.sessions.length - 1];
+  const sess = sessionOf(m), current = !!sess && sess === S.sessions[S.sessions.length - 1];
   rec.el.innerHTML = "";
   for (const t of m.turns) {
     const key = spkKey(sess, m.source, t.speaker), sp = speakerInfo(key, m.source, t.label, current);
@@ -646,7 +755,7 @@ function upsert(m, quiet) {
     const tx = document.createElement("div"); tx.className = "tx"; tx.textContent = t.text;
     row.append(tm, who, tx); rec.el.append(row);
   }
-  place(rec.el, m.start);
+  place(rec.el, sess ? sess.start : m.start, m.start);
   if (!quiet) { schedule(); if (stick) scroll(); else $("latest").hidden = false; }
   renderEmpty();
 }
@@ -680,15 +789,16 @@ $("latest").onclick = scroll;
 function lines() {
   const out = [];
   for (const rec of S.segs.values()) if (rec.data.final) {
-    const sess = sessionFor(rec.data.start);
+    const sess = sessionOf(rec.data);
     for (const t of rec.data.turns) out.push({ t: t.start, session: sess, source: rec.data.source, speaker: nameOf(spkKey(sess, rec.data.source, t.speaker), t.label), text: t.text });
   }
-  return out.sort((a, b) => a.t - b.t);
+  const ord = l => l.session ? l.session.start : l.t;
+  return out.sort((a, b) => ord(a) - ord(b) || a.t - b.t);
 }
 function asText() {
   const out = []; let prev = null, last;
   for (const l of lines()) {
-    if (l.session !== last) { out.push((out.length ? "\n" : "") + `Session started ${l.session ? wall(l.session.start) : ""}`.trim()); last = l.session; prev = null; }
+    if (l.session !== last) { out.push((out.length ? "\n" : "") + (l.session ? sessionTitle(l.session) : "Session")); last = l.session; prev = null; }
     const e = fmtElapsed(l.t - (l.session ? l.session.start : l.t));
     if (prev === l.speaker + l.source) out.push(`        ${l.text}`); else out.push(`[${e}] ${l.speaker}: ${l.text}`);
     prev = l.speaker + l.source;

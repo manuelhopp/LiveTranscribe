@@ -14,7 +14,10 @@ import argparse
 import asyncio
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -26,12 +29,13 @@ os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "0")
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from aiohttp import WSMsgType, web  # noqa: E402
+from aiohttp import WSCloseCode, WSMsgType, web  # noqa: E402
 
 import audio_sources  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
+UPLOADS = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "livetranscribe" / "uploads"
 
 
 class Hub:
@@ -49,6 +53,8 @@ class Hub:
         self.history: dict[str, dict] = {}   # final segments + session markers, replayed to late/reloaded pages
         self.hist_lock = threading.Lock()
         self.started_at: float | None = None
+        self.file: dict | None = None        # {"name", "duration", "dir"} while a file is being transcribed
+        self.uploading = False
 
     # -- thread-safe broadcast ---------------------------------------------------------------------
     def emit(self, obj: dict) -> None:
@@ -61,7 +67,10 @@ class Hub:
         elif kind == "retract":
             with self.hist_lock:
                 self.history.pop(obj["id"], None)
-        self.loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._broadcast(obj)))
+        try:
+            self.loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._broadcast(obj)))
+        except RuntimeError:   # event loop closed: the server is shutting down
+            pass
 
     async def _broadcast(self, obj: dict) -> None:
         data = json.dumps(obj)
@@ -74,9 +83,11 @@ class Hub:
     def status(self) -> dict:
         info = dict(self.models.info) if self.models else {}
         sess = self.session
+        f = self.file
         return {"type": "status", "state": self.state, "message": self.message, "device": info, "log": self.log[-8:],
                 "started_at": self.started_at, "active": list(sess.streams) if sess else [],
-                "muted": sess.muted() if sess else []}
+                "muted": sess.muted() if sess else [],
+                "file": {"name": f["name"], "duration": f["duration"]} if f and sess else None}
 
     def set_state(self, state: str, message: str = "") -> None:
         self.state, self.message = state, message
@@ -134,6 +145,24 @@ class Hub:
         # auto-stop the session once all capture streams end (file finished, parec missing or failing)
         threading.Thread(target=self._watch_end, args=(sess,), daemon=True, name="watch").start()
 
+    def start_file(self, path: Path, name: str, duration: float | None, cfg: dict) -> str | None:
+        """Transcribe an uploaded file with the loaded models; returns an error message or None."""
+        with self.lock:
+            if self.state != "ready":
+                return f"Cannot start while {self.state}"
+            import engine
+            started = time.time()
+            sid = f"s{int(started * 1000)}"
+            sess = engine.Session(self.models, self.emit, language=cfg.get("language"), mode=cfg.get("mode", "verbatim"),
+                                  echo_suppress=False, sid=sid, offline=True, t0=started)
+            sess.add_source("file", lambda on_audio, on_end: audio_sources.FileSource(str(path), on_audio, on_end, 0))
+            self.session, self.started_at = sess, started
+            self.file = {"name": name, "duration": duration, "dir": path.parent}
+            self.emit({"type": "session", "id": sid, "start": started, "file": name, "duration": duration})
+            self.set_state("listening", "Transcribing file")
+        threading.Thread(target=self._watch_end, args=(sess,), daemon=True, name="watch").start()
+        return None
+
     def _watch_end(self, sess) -> None:
         for s in list(sess.streams.values()):
             s.thread.join()
@@ -148,6 +177,9 @@ class Hub:
             self.started_at = None
             self.set_state("stopping", "Finishing up...")   # refuses "start" until done
         sess.stop()
+        if self.file:
+            shutil.rmtree(self.file["dir"], ignore_errors=True)
+            self.file = None
         self.set_state("ready", "Ready")
         self.emit({"type": "stopped"})
 
@@ -167,6 +199,57 @@ def _origin_ok(request: web.Request) -> bool:
     if not origin:
         return True
     return urlparse(origin).netloc == request.headers.get("Host")
+
+
+def probe(path: Path) -> tuple[float | None, str | None]:
+    """Duration of a media file and an error message if it has no usable audio."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index:format=duration",
+                              "-of", "json", str(path)], capture_output=True, text=True, timeout=60)
+    except FileNotFoundError:
+        return None, "ffmpeg is not installed. Install it to transcribe files (see README)."
+    if out.returncode != 0:
+        return None, "Could not read this file. Choose an audio or video file."
+    info = json.loads(out.stdout or "{}")
+    if not info.get("streams"):
+        return None, "This file has no audio track."
+    try:
+        return float(info.get("format", {}).get("duration")), None
+    except (TypeError, ValueError):
+        return None, None
+
+
+async def upload(request: web.Request) -> web.StreamResponse:
+    """Receives a raw file body (POST /upload?name=&language=&mode=) and starts transcribing it."""
+    # Origin check plus a custom header: a page on another site cannot send that header without a preflight.
+    if not _origin_ok(request) or request.headers.get("X-LiveTranscribe") != "1":
+        return web.json_response({"error": "bad origin"}, status=403)
+    hub: Hub = request.app["hub"]
+    if hub.state != "ready" or hub.uploading:
+        return web.json_response({"error": "Busy. Stop the current transcription first."}, status=409)
+    name = Path(request.query.get("name") or "file").name[:200]
+    hub.uploading = True
+    UPLOADS.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(dir=UPLOADS))
+    path = folder / ("upload" + "".join(Path(name).suffixes[-1:])[:12])
+    started = False
+    try:
+        with open(path, "wb") as f:
+            async for chunk in request.content.iter_chunked(1 << 20):
+                f.write(chunk)
+        loop = asyncio.get_running_loop()
+        duration, err = await loop.run_in_executor(None, probe, path)
+        if not err:
+            cfg = {"language": request.query.get("language"), "mode": request.query.get("mode", "verbatim")}
+            err = await loop.run_in_executor(None, hub.start_file, path, name, duration, cfg)
+        if err:
+            return web.json_response({"error": err}, status=400)
+        started = True
+        return web.json_response({"ok": True, "duration": duration})
+    finally:
+        hub.uploading = False
+        if not started:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 async def ws_handler(request: web.Request) -> web.StreamResponse:
@@ -259,10 +342,24 @@ def main() -> None:
         app["hub"] = hub
         hub.load_models(on_ready=(lambda: hub.start({"language": "auto"}, file_source=demo, speed=args.speed)) if demo else None)
 
+    for old in UPLOADS.glob("*") if UPLOADS.is_dir() else []:   # leftovers from a crash or kill
+        if time.time() - old.stat().st_mtime > 6 * 3600:
+            shutil.rmtree(old, ignore_errors=True)
+    async def on_shutdown(app: web.Application) -> None:
+        hub = app.get("hub")
+        if not hub:
+            return
+        for ws in list(hub.clients):   # open pages would otherwise break the shutdown
+            await ws.close(code=WSCloseCode.GOING_AWAY, message=b"server shutdown")
+        if hub.session:   # quitting while busy: end the session (and remove an uploaded file) cleanly
+            await asyncio.get_running_loop().run_in_executor(None, hub.stop)
+
     app = web.Application()
     app.on_startup.append(on_startup)
+    app.on_shutdown.append(on_shutdown)
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
+    app.router.add_post("/upload", upload)
     app.router.add_static("/static", STATIC, show_index=False)
 
     url = f"http://{'localhost' if args.host in ('127.0.0.1', '0.0.0.0') else args.host}:{args.port}"

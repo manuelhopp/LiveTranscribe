@@ -9,13 +9,13 @@ LiveTranscribe transcribes both your computer's audio output and your microphone
 uv run livetranscribe.py
 ```
 
-This starts a local server (at `http://localhost:8765`, or the next available port if 8765 is busy) and opens it in your browser. Select your audio sources in the sidebar and click **Start listening**. All audio and transcripts stay on your machine, and the server only accepts connections from `localhost` by default.
+This starts a local server (at `http://localhost:8765`, or the next available port if 8765 is busy) and opens it in your browser. Select your audio sources in the sidebar and click **Start listening**, or drop an audio or video file onto the page to transcribe it. All audio and transcripts stay on your machine, and the server only accepts connections from `localhost` by default.
 
 ## Requirements
 
 - **Linux with PipeWire or PulseAudio.** Audio capture uses `parec`, provided by `pulseaudio-utils` (Debian, Ubuntu, Fedora) or `libpulse` (Arch).
 - **[uv](https://docs.astral.sh/uv/).** Automatically downloads Python 3.12 and all Python dependencies.
-- **`ffmpeg`** (only needed for `--demo`).
+- **`ffmpeg`** (needed to transcribe files and for `--demo`).
 - **GPU (optional).** The launcher automatically selects the appropriate PyTorch build for NVIDIA (CUDA), AMD (ROCm), or CPU.
 
 The first launch downloads PyTorch (several GB depending on the backend) and both models (~1 GB). Subsequent launches take a few seconds.
@@ -29,10 +29,13 @@ The project directory only contains source code and bundled fonts (~300 KB). Lar
 | Python, PyTorch, and `transformers` (virtual environment) | `~/.cache/uv/` |
 | Model weights (~1 GB) | `~/.cache/huggingface/` |
 | Per-backend symlinks (isolates CUDA, ROCm, and CPU environments) | `~/.cache/livetranscribe/` |
+| Uploaded files while they are transcribed (deleted afterward) | `~/.cache/livetranscribe/uploads/` |
 
 ## Usage
 
 - **Audio sources:** *Computer audio* captures the monitor of an output device (calls, videos, meetings). *Microphone* captures an input device. You can toggle either source independently or switch devices from the dropdowns.
+- **Muting the microphone:** While listening, **Mute mic** (or the `M` key) stops transcribing the microphone, for example while you talk to someone in the room. Press it again to resume; speaker labels stay the same.
+- **Files:** Under **File**, choose an audio or video file or drop it anywhere on the page. It is transcribed with the same models, faster than real time (a 77-second video took about 22 seconds on a Radeon 780M), using the language and style set under **Options**. Each file gets its own heading in the transcript, with times measured from the start of the file. The upload stays on your machine and is deleted when the transcription ends or is stopped.
 - **Live updates:** While someone is speaking, their text appears in gray and updates about once per second. After 0.7 seconds of silence, the segment finalizes in normal text color.
 - **Speakers:** Speakers are numbered in the order they appear, independently for each source. The first microphone speaker defaults to "You". Click any speaker name in the transcript or edit it in the **Speakers** panel to rename them. Custom names are saved in your browser.
 - **Echo suppression:** If your speakers leak into your microphone, the same speech gets picked up twice. With **Ignore speaker echo** enabled, the app keeps the computer-audio transcript and drops the duplicate microphone copy. Using headphones avoids echo altogether.
@@ -86,7 +89,7 @@ Nemotron-3-Diarization also serves as voice activity detection (VAD), so no sepa
 | `livetranscribe.py` | Launcher that selects the PyTorch backend and invokes `server.py` via `uv` |
 | `server.py` | Web server, WebSocket hub, session lifecycle, and inline PEP 723 dependencies |
 | `engine.py` | Model loading, streaming diarization, segmentation, speaker alignment, and echo filtering |
-| `audio_sources.py` | Audio capture via `parec` and demo file playback via `ffmpeg` |
+| `audio_sources.py` | Audio capture via `parec` and file decoding via `ffmpeg` |
 | `ctc_align.py` | Lightweight replacement for two `torchaudio` alignment functions (see below) |
 | `static/index.html` | Single-file web UI (HTML, CSS, and JavaScript) |
 | `static/fonts/` | Self-hosted Atkinson Hyperlegible Next/Mono and Source Serif 4 (SIL Open Font License) |

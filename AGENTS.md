@@ -11,7 +11,7 @@ LiveTranscribe is a local Python web app for Linux. It captures audio via `parec
 | `uv` | Running the app | `uv --version` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
 | `parec` | Audio capture | `parec --version` | Debian/Ubuntu/Fedora: `pulseaudio-utils`; Arch: `libpulse` |
 | `pactl` | Listing audio devices in the UI | `pactl info` | Same package as `parec` |
-| `ffmpeg` | `--demo` mode only | `ffmpeg -version` | Distribution package (Fedora: `ffmpeg-free`) |
+| `ffmpeg` | Transcribing files (upload and `--demo`) | `ffmpeg -version` | Distribution package (Fedora: `ffmpeg-free`) |
 
 `pactl info` must report an active audio server, either PipeWire (`Server Name: PulseAudio (on PipeWire ...)`) or PulseAudio. Otherwise, audio capture will fail.
 
@@ -36,6 +36,14 @@ uv run livetranscribe.py --no-open --demo /path/to/speech.wav --speed 0
 ```
 
 `--speed 0` processes the file as fast as possible. Open the printed URL to inspect the transcript, or connect to `/ws` and read the `segment` messages. Any audio format supported by `ffmpeg` works.
+
+To test the file upload, which is what the **File** area of the UI uses, post the raw file to `/upload`. The `X-LiveTranscribe: 1` header is required:
+
+```bash
+curl -X POST -H "X-LiveTranscribe: 1" -H "Content-Type: application/octet-stream" --data-binary @/path/to/video.mp4 "http://localhost:PORT/upload?name=video.mp4&language=en"
+```
+
+The reply is `{"ok": true, "duration": ...}` or `{"error": "..."}`. Progress arrives over `/ws` as `progress` messages, and the session ends with `stopped`. Uploaded files use real file time (segment times are the session start plus the position in the file), never drop audio, and skip the gray live preview.
 
 To test live capture without real audio, create a null sink, capture its monitor, and unload it afterward:
 
@@ -81,4 +89,4 @@ To override backend selection, set `LT_BACKEND=cuda|rocm|cpu`. To force CPU exec
 - After modifying `engine.py`, run a `--demo` file with `--speed 0` and verify that `segment` messages still contain `turns` with valid speakers and timestamps.
 - After modifying `static/index.html`, test both desktop width and mobile width (390 px; responsive breakpoint at 820 px) in light and dark mode.
 - Run `python3 -m py_compile *.py` to verify syntax without installing dependencies, then delete `__pycache__/` afterward.
-- Keep the `_origin_ok` check in `server.py` so external websites cannot connect to the local WebSocket server.
+- Keep the `_origin_ok` check in `server.py` so external websites cannot connect to the local WebSocket server, and keep the `X-LiveTranscribe` header check on `/upload` so they cannot post files to it.

@@ -337,6 +337,9 @@ class SourceStream:
 
     # --- called from the capture thread ----------------------------------------------------------
     def on_audio(self, x: np.ndarray) -> None:
+        if self.session.offline:   # a file: wait for processing instead of dropping audio
+            self._put((x, 0.0))
+            return
         if self.muted:
             x = np.zeros_like(x)
         try:
@@ -349,7 +352,16 @@ class SourceStream:
                 pass
 
     def finish(self) -> None:
-        self.inq.put(None)
+        self._put(None)
+
+    def _put(self, item) -> None:
+        while True:   # blocks while the queue is full, unless processing has died
+            try:
+                self.inq.put(item, timeout=0.5)
+                return
+            except queue.Full:
+                if not self.thread.is_alive():
+                    return
 
     # --- processing thread -----------------------------------------------------------------------
     def label(self, k: int) -> str:
@@ -381,8 +393,16 @@ class SourceStream:
     def _process(self, x: np.ndarray, wall: float) -> None:
         self.audio = np.concatenate([self.audio, x])
         self.total += len(x)
-        self.anchors.append((self.total, wall))
         now = time.time()
+        if self.session.offline:   # file: times follow the file's own clock, no live preview
+            self.anchors.append((self.total, self.session.t0 + self.total / SR))
+            if now - self.last_level_t > 0.5:
+                self.last_level_t = now
+                self.session.emit({"type": "progress", "id": self.session.sid, "done": self.total / SR})
+            self._ingest(self.diar.feed(x))
+            self._trim()
+            return
+        self.anchors.append((self.total, wall))
         if now - self.last_level_t > 0.15:
             self.last_level_t = now
             rms = float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
@@ -473,11 +493,16 @@ def _norm(text: str) -> str:
 
 
 class Session:
-    """One start/stop of listening. ``emit(dict)`` is called from worker threads."""
+    """One start/stop of listening, or one file. ``emit(dict)`` is called from worker threads.
+
+    ``offline=True`` is for files: no audio is dropped, there is no live preview, and times are
+    ``t0`` plus the position in the file."""
 
     def __init__(self, models: Models, emit: Callable[[dict], None], language: str | None = None,
-                 mode: str = "verbatim", echo_suppress: bool = True, sid: str = "s"):
+                 mode: str = "verbatim", echo_suppress: bool = True, sid: str = "s",
+                 offline: bool = False, t0: float | None = None):
         self.models, self.emit, self.sid = models, emit, sid
+        self.offline, self.t0 = offline, time.time() if t0 is None else t0
         self.language = None if language in (None, "", "auto") else language
         self.mode = mode if mode in ("verbatim", "clean") else "verbatim"
         self.echo_suppress = echo_suppress
@@ -520,11 +545,18 @@ class Session:
         for cap in self.captures.values():
             cap.stop()
         for s in self.streams.values():
+            if self.offline:   # a stopped file: skip the audio read ahead but not yet processed
+                try:
+                    while True:
+                        s.inq.get_nowait()
+                except queue.Empty:
+                    pass
             s.finish()
+        wait = None if self.offline else 15   # a file finishes its queued audio, however long
         for s in self.streams.values():
-            s.thread.join(timeout=15)
+            s.thread.join(timeout=wait)
         self.jobs.put(Job(9, next(self.seq), None))  # sentinel: handled after every real job
-        self.worker.join(timeout=60)
+        self.worker.join(timeout=None if self.offline else 60)
 
     def finished(self) -> bool:
         return not self.worker.is_alive()
@@ -585,7 +617,7 @@ class Session:
         t0 = st.wall_at(job.start_sample)
         for turn in turns:
             turn["start"], turn["end"] = t0 + turn["start"], t0 + turn["end"]
-        msg = {"type": "segment", "id": job.seg_id, "source": st.name, "final": job.final,
+        msg = {"type": "segment", "id": job.seg_id, "session": self.sid, "source": st.name, "final": job.final,
                "start": t0, "end": t0 + dur, "turns": turns}
         if job.final and self.echo_suppress and self._is_echo(msg):
             return
