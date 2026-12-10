@@ -68,6 +68,7 @@ Expect a slower first run on ROCm while MIOpen compiles convolution kernels.
 | `LT_DEVICE=cpu` | Run on CPU even if a GPU is available |
 | `LT_DTYPE=float16\|float32` | Override GPU precision (default: `bfloat16`) |
 | `LT_SILENCE=0.7` | Seconds of silence required to close a segment |
+| `LT_PREVIEW_SHARE=0.33` | Largest share of GPU time the gray live preview may use per source (0.05–1). Lower values leave more headroom but update long lines less often; final lines are unaffected |
 | `LT_DIAR_MODE=very_low_latency\|low_latency\|ultra_low_latency` | Diarization look-ahead mode (default: `very_low_latency`, 0.64 s) |
 | `LT_PYTHON=3.12` | Python version passed to `uv` |
 | `HSA_OVERRIDE_GFX_VERSION=...` | Preserved if set; overrides automatic AMD GPU mapping |

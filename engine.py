@@ -53,6 +53,9 @@ MAX_SEGMENT = 28.0           # force a cut (the ASR handles <= 35 s per chunk)
 MIN_SPEECH = 0.25            # shorter blips are dropped
 PAD_PRE, PAD_POST = 0.15, 0.2
 PARTIAL_EVERY = 1.0          # minimum gap between partial transcripts of an open segment
+# Most of the GPU time one source's live preview may use (0-1). Final lines are unaffected; a lower share
+# leaves more headroom but refreshes the gray preview of long lines less often.
+PREVIEW_SHARE = min(max(_env_float("LT_PREVIEW_SHARE", 0.33), 0.05), 1.0)
 KEEP_AUDIO = 150.0           # seconds of audio / activity kept for open segments
 LATE_SWITCH_WORDS = 3        # most words moved to the next speaker when a switch lands mid-sentence
 
@@ -434,7 +437,7 @@ class SourceStream:
     def _maybe_partial(self) -> None:
         if self.open_f is None or self.partial_inflight or self.n_act < 30:
             return
-        gap = max(PARTIAL_EVERY, 2.0 * self.partial_cost)
+        gap = max(PARTIAL_EVERY, self.partial_cost / PREVIEW_SHARE)
         if time.time() - self.last_partial_t < gap:
             return
         end_f = self.p_base + len(self.P)
